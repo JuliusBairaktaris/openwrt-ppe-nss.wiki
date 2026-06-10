@@ -19,6 +19,14 @@ Therefore, in this stack:
   the module.)
 - The ECM init script's start action and the SQM scripts refuse to
   load their modules unless `qca_nss_drv` is already loaded.
+- **With ath11k NSS offload built in, `qca-nss-drv` IS loaded at every
+  boot** (ath11k.ko and mac80211.ko carry hard symbol references to
+  it) — but its platform probe returns `-EPROBE_DEFER` until the glue
+  is armed (`nss_dp_probe_gate()`), so the firmware does not boot.
+  Loading the module stack is inert; *arming* is the trigger. The
+  glue records the deferred NSS core devices and re-attaches them when
+  `fw_mask` first goes non-zero, so the firmware boots synchronously
+  inside the arming write.
 
 The guard exists because of a real incident: an image shipped with
 the ECM init script enabled at boot; ECM's module dependencies pulled
@@ -47,6 +55,9 @@ echo 0x3c > /sys/kernel/debug/qca-ppe-nss/fw_mask
 
 # 3. Boot the firmware. Cores print their version; armed ports are
 #    attached during the driver's one-shot registration.
+#    (With Wi-Fi offload images, drv is already loaded and
+#    probe-deferred; the arming write in step 2 boots the firmware
+#    by itself and this modprobe is a no-op.)
 modprobe qca-nss-drv
 
 # 4. Optional: ECM connection offload.
@@ -68,6 +79,39 @@ echo f > /proc/net/nf_conntrack   # flush conntrack
 #    have skipped its interface while NSS was down; restart it.
 /etc/init.d/sqm restart
 ```
+
+## ath11k Wi-Fi offload bring-up
+
+Images built with `CONFIG_ATH11K_NSS_SUPPORT` boot with **host-mode
+Wi-Fi**: ath11k autoloads with `frame_mode=2` only and
+`nss_offload=0`. Moving the radios onto the NSS data path happens at
+runtime, *after* the firmware is up (ath11k's NSS setup hard-fails if
+the firmware is not booted), by flipping the parameter and re-probing
+the radio:
+
+```sh
+# after the firmware is booted and ports are attached (steps 1-3):
+wifi down                      # avoid a pending-ack WARN at unbind
+echo 1 > /sys/module/ath11k/parameters/nss_offload
+echo c000000.wifi > /sys/bus/platform/drivers/ath11k/unbind
+echo c000000.wifi > /sys/bus/platform/drivers/ath11k/bind
+/etc/init.d/qca-nss-pbuf start # n2h pool tuning + `wifi up`
+```
+
+The rebind cycles the WCSS remoteproc (verified clean); phy indexes
+change but OpenWrt wireless config matches radios by DT path, so the
+APs come back unattended. `qca-nss-pbuf` (shipped with kmod-ath11k)
+applies the per-memory-profile n2h buffer pool sysctls — on a 512 MB
+board expect a one-time ~35 MB pool growth after Wi-Fi offload comes
+up; memory is flat afterwards.
+
+If the radios fail to register with offload enabled, set
+`nss_offload=0` and rebind again — Wi-Fi returns in host mode (this
+fallback keeps Wi-Fi as the recovery/escape path at all times).
+
+Health checks: `/sys/kernel/debug/qca-nss-drv/stats/wifili`
+(`tx_sent_count`, `rx_deliverd` climb with Wi-Fi traffic);
+`dmesg | grep "nss init soc"` shows the wifili interface number.
 
 Health checks:
 

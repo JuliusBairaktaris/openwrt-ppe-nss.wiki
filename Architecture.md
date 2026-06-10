@@ -207,3 +207,33 @@ Interface numbering on IPQ807x: NSS physical interface numbers are
 **1..6** (`START_IFNUM = 1`, 6 ports max), and on DSA they coincide
 with the PPE port index and the OOB tag port number. The NSS
 preheader is 32 bytes.
+
+## ath11k Wi-Fi offload (wifili) on this stack
+
+The Wi-Fi offload does not touch the EDMA/PPE port plumbing at all:
+ath11k registers its own dynamic interfaces (wifili SoC + per-vif
+vdevs) with `qca-nss-drv`, and the firmware then drives the WLAN DP
+rings directly. The pieces:
+
+- **mac80211/ath11k patch sets** (`patches/nss/{subsys,ath11k}` in the
+  mac80211 package, applied only with `CONFIG_ATH11K_NSS_SUPPORT`) add
+  `SUPPORTS_NSS_OFFLOAD` and the wifili interface. `frame_mode=2`
+  (ethernet decap) is the operating mode.
+- **The probe gate.** With the offload compiled in, `ath11k.ko` and
+  `mac80211.ko` reference qca-nss-drv symbols, so the NSS driver loads
+  at every boot. Its platform probe calls the glue's
+  `nss_dp_probe_gate()` and defers until a port is armed — loading
+  modules can never boot the firmware (which would kill all wired RX,
+  see Fact 1). Arming re-attaches the deferred core devices and boots
+  the firmware synchronously.
+- **Two-phase Wi-Fi.** ath11k's NSS setup runs during the radio probe
+  and hard-fails if the firmware is not up, so radios start in host
+  mode (`nss_offload=0`) and are re-probed (platform unbind/bind) with
+  `nss_offload=1` once the firmware data plane is armed and booted.
+  Host-mode Wi-Fi is therefore always available as the recovery path.
+- ECM accelerates routed Wi-Fi client flows through the wifili vdevs
+  with no extra manager; bridge-level (same-LAN) Wi-Fi↔wire traffic
+  stays on the host bridge (bridge offload is deferred, see
+  [[Limitations and Roadmap]]).
+- NSS mesh offload is not wired up (needs fw 11.4; this stack ships
+  12.5).

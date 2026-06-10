@@ -29,6 +29,11 @@ on hardware, and the pages say so explicitly where it matters.
 - **NSS SQM shaping:** 258.6 Mbit/s goodput through a 285 Mbit ingress
   shaper with RTT under full load of 16 ms avg / 31 ms max (idle:
   20/49) — zero bufferbloat — at ~99 % CPU idle.
+- **ath11k NSS Wi-Fi offload (wifili):** both radios (2.4 + 5 GHz) on
+  the NSS data path — >1M packets through the firmware Wi-Fi TX ring in
+  the first validation soak, real stations associated, ECM accelerating
+  Wi-Fi client flows, memory flat after the one-time 512MB-profile
+  buffer pool growth.
 - Multi-hour, multi-client production soaks with all four switch ports
   on the firmware data plane: no leaks, no stalls, clean pstore.
 
@@ -55,5 +60,10 @@ on hardware, and the pages say so explicitly where it matters.
 
 The wired data plane is complete and validated: firmware path for all
 physical ports, ECM connection offload (NAT, PPPoE, VLAN), and NSS
-SQM. Wi-Fi (ath11k) offload is not yet integrated; Wi-Fi works
-normally on the host stack.
+SQM. **ath11k NSS Wi-Fi offload is integrated and validated on
+hardware**: the
+image boots with host-mode Wi-Fi (`nss_offload=0`), and the bring-up
+script moves the radios onto the NSS data path at runtime. The
+qca-nss-drv platform probe is gated on data-plane arming, so the Wi-Fi
+module dependency on the NSS driver can never boot the firmware
+unarmed at boot (see [[Architecture]] and [[Runtime Operation]]).

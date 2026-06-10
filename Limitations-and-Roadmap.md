@@ -21,12 +21,21 @@ vendor `nss-bridge-mgr` was audited and deliberately **not** ported:
 Software bridging soaks fine at multi-hundred-Mbit rates; revisit
 only with a concrete throughput need.
 
-### Wi-Fi offload (ath11k)
+### Wi-Fi offload (ath11k) — integrated, with bounds
 
-Not integrated. Wi-Fi runs normally on the host stack (mac80211 +
-ath11k), and routed Wi-Fi↔wire traffic still benefits from ECM
-offload of the wired leg. The vendor Wi-Fi offload
-(`qca-nss-wifi-offload`, wifili) is a separate large integration.
+Integrated: the wifili data path runs both IPQ8074 radios on the
+NSS cores; see [[Architecture]] and [[Runtime Operation]]. Bounds:
+
+- **NSS mesh offload is not wired up** — it requires NSS firmware
+  11.4, and this tree ships 12.5. Plain (host) mesh still works.
+- Changing `nss_offload` requires re-probing the radio (the bring-up
+  script does a platform unbind/bind); it is not a live toggle.
+- The carried Wi-Fi patch set (from the vendor lineage) was audited
+  against pristine backports 6.18.26: the verifiably obsolete and
+  dead patches have been dropped (89 remain), the mesh chain and the
+  stats/diagnostics group are droppable with quilt regeneration, and
+  a dozen generic ath11k fixes are candidates for upstream
+  submission independent of NSS.
 
 ### Bonding/LAG, tunnels, IPsec/DTLS, vendor netlink
 
@@ -72,8 +81,11 @@ reporting upstream:
 - **Final-spec release image** for the validated device class
   (hardened toolchain, LuCI, the SQM stack preconfigured) and a
   re-run of the full gate suite on it.
-- **Wi-Fi (ath11k) integration** into the images (host stack first;
-  NSS Wi-Fi offload is a separate later investigation).
+- **Wi-Fi patch-set reduction**: drop the audited obsolete/no-op
+  patches and the mesh chain; submit the generic ath11k fixes to
+  openwrt:main / linux-wireless.
+- **A/B benchmark vs the vendor-driver stack** (same device, qosmio
+  tree image) for throughput, SQM grades and Wi-Fi performance.
 - **Upstreaming**: feed the three `qca_edma` findings above into
   PR #22381 review; long-term, the glue module could become a
   proper in-tree consumer of a stable redirect API.
