@@ -6,9 +6,21 @@ Future developers: read the landmines before touching anything.
 
 ## Building
 
+The easiest path is the
+[Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder):
+its `edma-nss` variant **already wires the `nss-packages` feed in by default**
+(together with the `luci-app-nss` control-panel feed), so there is nothing to
+add by hand — just run the build.
+
+To build by hand instead, add the feed to `feeds.conf`:
+
 ```
 # feeds.conf
-src-link nss /path/to/nss-packages        # branch edma-nss
+src-git nss https://github.com/JuliusBairaktaris/nss-packages.git;edma-nss
+# local checkout instead of a remote clone:
+#   src-link nss /path/to/nss-packages      # branch edma-nss
+# optional NSS control + status panel (Network -> NSS Offload):
+src-git luci_nss https://github.com/JuliusBairaktaris/luci-app-nss.git
 ```
 
 Minimum NSS config on top of a normal ipq807x build:
@@ -20,6 +32,7 @@ CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y     # PPPoE offload
 CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc=y     # NSS qdiscs for SQM
 CONFIG_PACKAGE_kmod-qca-nss-drv-igs=y
 CONFIG_PACKAGE_sqm-scripts-nss=y
+CONFIG_PACKAGE_luci-app-nss=y               # optional: NSS Offload panel
 CONFIG_NSS_FIRMWARE_VERSION_12_5=y
 CONFIG_NSS_MEM_PROFILE_MEDIUM=y             # 512 MB boards!
 ```
