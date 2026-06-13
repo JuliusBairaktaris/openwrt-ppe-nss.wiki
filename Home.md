@@ -19,7 +19,6 @@ on hardware, and the pages say so explicitly where it matters.
 |---|---|---|
 | [openwrt-nss-edma](https://github.com/JuliusBairaktaris/openwrt-nss-edma) | `nss-edma-rework` | OpenWrt tree: PR #22381 + the integration series (kernel patches, `kmod-qca-ppe-nss` glue, device tree) |
 | [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) | `edma-nss` | Package feed: `qca-nss-drv`, `qca-nss-ecm`, `qca-nss-clients` (qdisc/igs/pppoe), `nss-firmware`, `sqm-scripts-nss` |
-| [luci-app-nss](https://github.com/JuliusBairaktaris/luci-app-nss) | `main` | LuCI panel: toggle the NSS subsystems (bring-up order enforced) and watch live state — core load, firmware ports, ECM, SQM shaper stats |
 | [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | `main` | GitHub-Actions image builder; the `edma-nss` variant wires the feeds above together |
 
 ## Validated results (AX3600, NSS.FW.12.5-210-HK.R, kernel 6.12)
