@@ -9,7 +9,7 @@ other NSS build uses.
 
 This is, to our knowledge, the first NSS stack that keeps the upstream
 ethernet drivers. The integration was brought up from scratch on a
-Xiaomi AX3600 (IPQ8074, 512 MB RAM) without serial console access —
+Xiaomi AX3600 (IPQ8071A, 512 MB RAM) without serial console access —
 every conclusion documented here was established by live measurement
 on hardware, and the pages say so explicitly where it matters.
 

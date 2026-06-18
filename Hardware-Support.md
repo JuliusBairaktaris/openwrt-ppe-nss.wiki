@@ -10,7 +10,7 @@ SoC-family-wide: everything rides on the upstream `qca_edma`/
 
 `ipq8074-nss.dtsi` describes the two UBI32 NSS cores (clocks, resets,
 interrupts, firmware reserved-memory handles, h2n/n2h queue config)
-and is included by **every IPQ8074-family device tree** in the tree
+and is included by **every IPQ807x-family device tree** in the tree
 (28+ boards: AX3600, AX9000, 301W, EAP660HD, RAX120v2, NBG7815,
 DL-WRX36, …). A kernel patch renames the upstream `nss` reserved-
 memory region to the label the dtsi references.
@@ -33,7 +33,7 @@ One image targets one profile (see [[Firmware and Source Pins]]):
 | 512 MB (AX3600, 301W, …) | `NSS_MEM_PROFILE_MEDIUM` | **must be selected explicitly** |
 | 256 MB | `NSS_MEM_PROFILE_LOW` | untested on this stack |
 
-## Port and interface numbering (IPQ8074)
+## Port and interface numbering (IPQ807x)
 
 One number means three things — this identity is load-bearing for the
 whole stack:
@@ -57,7 +57,7 @@ case printing, when mapping cables to ports.
 | Device | Status |
 |---|---|
 | Xiaomi AX3600 (IPQ8071A, 512 MB) | Fully validated: firmware path on all 4 ports, ECM NAT/PPPoE at line rate, NSS SQM, production soaks |
-| Other IPQ8074-family boards | DT nodes present, same drivers and port model; not yet hardware-tested — reports welcome |
+| Other IPQ807x-family boards | DT nodes present, same drivers and port model; not yet hardware-tested — reports welcome |
 
 Wi-Fi (ath11k) runs on the host stack on all devices; NSS Wi-Fi
 offload is not integrated (see [[Limitations and Roadmap]]).

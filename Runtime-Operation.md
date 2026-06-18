@@ -50,7 +50,7 @@ Order matters; deviations cost RX.
 modprobe qca-ppe-nss
 
 # 2. Arm the physical ports (bitmask of PPE port indexes; on a
-#    typical 4-port IPQ8074 board ports 2..5 -> 0x3c).
+#    typical 4-port IPQ807x board ports 2..5 -> 0x3c).
 echo 0x3c > /sys/kernel/debug/qca-ppe-nss/fw_mask
 
 # 3. Boot the firmware. Cores print their version; armed ports are

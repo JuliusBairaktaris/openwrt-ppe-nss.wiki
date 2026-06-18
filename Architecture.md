@@ -2,7 +2,7 @@
 
 How the NSS firmware data plane and OpenWrt main's upstream ethernet
 drivers share one SoC. Everything in this page was established by
-measurement on an IPQ8074 (AX3600) running `NSS.FW.12.5-210-HK.R`;
+measurement on an IPQ8071A (AX3600) running `NSS.FW.12.5-210-HK.R`;
 register-level claims come from live register dumps, not
 documentation.
 

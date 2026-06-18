@@ -23,7 +23,7 @@ only with a concrete throughput need.
 
 ### Wi-Fi offload (ath11k) — integrated, with bounds
 
-Integrated: the wifili data path runs both IPQ8074 radios on the
+Integrated: the wifili data path runs both Wi-Fi radios (QCN5024 + QCN5054) on the
 NSS cores; see [[Architecture]] and [[Runtime Operation]]. Bounds:
 
 - **NSS mesh offload is not wired up** — it requires NSS firmware
@@ -89,5 +89,5 @@ reporting upstream:
 - **Upstreaming**: feed the three `qca_edma` findings above into
   PR #22381 review; long-term, the glue module could become a
   proper in-tree consumer of a stable redirect API.
-- **More boards**: the DT and drivers cover the whole IPQ8074
+- **More boards**: the DT and drivers cover the whole IPQ807x
   family; per-board validation reports are the missing piece.

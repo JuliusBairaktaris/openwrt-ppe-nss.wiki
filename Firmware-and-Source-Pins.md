@@ -11,7 +11,7 @@ bumping anything.
 NSS firmware is proprietary and distributed only inside Qualcomm SPF
 (QSDK) releases. Publicly available blobs:
 
-| Source | Newest release | Newest IPQ8074 firmware |
+| Source | Newest release | Newest IPQ807x firmware |
 |---|---|---|
 | [quic/qca-sdk-nss-fw](https://github.com/quic/qca-sdk-nss-fw) (official) | SPF 12.0 (2022) | `NSS.FW.12.1-022-HK.R` |
 | [qosmio/qca-sdk-nss-fw](https://github.com/qosmio/qca-sdk-nss-fw) (fork, adds SPF 12.1–12.5) | **SPF 12.5 ED1 (2024)** | **`NSS.FW.12.5-210-HK.R`** |
