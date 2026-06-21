@@ -60,6 +60,19 @@ managers depend on `nss-crypto`/`cfi` stacks that were out of scope.
 PPTP and L2TPv2 ECM interface support is compiled out (no kernel
 hooks); plain PPPoE offload is fully supported.
 
+On **`nss-crypto`/`cfi` specifically**: their only meaningful consumer
+is NSS IPsec (ESP) offload, and IPsec/DTLS/TLS are marked unsupported
+for IPQ807x in the vendor support matrix anyway, so there is no working
+high-rate IPsec path to feed. The NSS crypto engine accelerates
+AES/3DES/SHA only — not ChaCha20-Poly1305, so it cannot offload
+WireGuard. And the Cortex-A53 cores expose the ARMv8 crypto extensions
+(`aes pmull sha1 sha2` in `/proc/cpuinfo`), so the CPU already does
+AES/SHA in hardware — for the router's own light TLS and modest crypto,
+inline CPU crypto beats the descriptor round-trip to an offload engine.
+Net: `nss-crypto`/`cfi` is worth revisiting only for a *working*,
+high-throughput IPsec deployment, which this platform/firmware does not
+currently provide.
+
 ### ECN marking from the firmware CoDel
 
 The 12.5 firmware does not ECN-mark (verified at the firmware level;
