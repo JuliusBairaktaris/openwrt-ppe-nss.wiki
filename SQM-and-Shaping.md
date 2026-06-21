@@ -58,13 +58,30 @@ contradict folklore).
   fairness is weaker on a PPPoE WAN; CoDel delay control is
   unaffected.
 
-## sqm-scripts integration gotcha
+## sqm-scripts integration gotchas
 
-sqm-scripts' hotplug matches on the **netdev** (`$DEVICE`, e.g.
-`pppoe-wan`), so a uci section keyed `interface='wan'` never fires
-from hotplug alone. After bringing the NSS stack up, run
-`/etc/init.d/sqm restart` explicitly (the bring-up sequence in
-[[Runtime Operation]] does).
+Two things conspire to leave the shaper down at boot on a PPPoE WAN:
+
+1. sqm-scripts' hotplug matches on the **netdev** (`$DEVICE`, e.g.
+   `pppoe-wan`), so a uci section keyed `interface='wan'` never fires
+   from hotplug alone — the bring-up must run `/etc/init.d/sqm restart`
+   explicitly.
+2. `nss-edma.qos`'s `check_addr` aborts with
+   `no IP on wan (proto=pppoe)` if the WAN has no L3 address yet. A
+   `sqm restart` issued straight after `ifup wan` loses this race —
+   PPPoE negotiation (PADI…IPCP, plus DHCPv6-PD) outlasts a fixed
+   sleep — and the shaper silently never attaches (no `nsstbl` on the
+   WAN device → full line rate, no bufferbloat control).
+
+The bring-up therefore **waits for `pppoe-wan` to actually carry an
+address** before starting SQM, then retries `sqm restart` until
+`nsstbl` is attached to the WAN netdev (see [[Runtime Operation]]).
+Verify with `tc qdisc show dev <wan> | grep nsstbl`.
+
+The SQM section must also be a real per-WAN `queue` section *with
+download/upload rates* — a rate-less section attaches qdiscs that shape
+nothing and just adds a spurious second start at boot. Provision
+exactly one queue section for the WAN.
 
 ## Validated configuration and results
 

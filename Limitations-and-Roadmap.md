@@ -19,7 +19,22 @@ vendor `nss-bridge-mgr` was audited and deliberately **not** ported:
   firmware's bridge interface, not a port of the vendor code.
 
 Software bridging soaks fine at multi-hundred-Mbit rates; revisit
-only with a concrete throughput need.
+only with a concrete same-subnet throughput need (routed/NATed flows
+are already accelerated regardless).
+
+### Multicast (routed) offload
+
+Routed multicast is **not** offloaded: ECM is built without
+`ECM_MULTICAST_ENABLE`, so IGMP/MLD-driven multicast forwarding stays
+on the host slow path (visible as `v4/v6_mcast_feature_disabled` in
+the ECM exception stats). Unicast routed/NATed flows are unaffected.
+
+The throughput-relevant case for this feature is high-rate routed
+multicast such as operator IPTV. Enabling it means building ECM with
+`ECM_MULTICAST_ENABLE=y`, running a multicast routing daemon
+(igmpproxy/omcproxy), and validating the firmware multicast connection
+path (the `ppe conn mc *` counters, currently unused). The firmware
+supports it; the work is host-side plumbing plus a gate.
 
 ### Wi-Fi offload (ath11k) — integrated, with bounds
 
@@ -58,6 +73,12 @@ see [[SQM and Shaping]]). Not fixable host-side.
 - Under bursty load the MEDIUM profile logs occasional N2H
   payload-allocation failures (hundreds per tens of millions of
   packets); no measured throughput effect.
+- A single `WARN_ON` in `skb_try_coalesce` (`net/core/skbuff.c`) can
+  fire once from the NSS RX delivery path
+  (`nss_core_handle_napi_queue` → GRO), most likely a `pp_recycle`
+  flag mismatch between firmware-delivered skbs and the host coalesce
+  path. `WARN_ON_ONCE`, non-fatal, no observed effect on forwarding;
+  noted for the driver's skb handling and tracked for upstream.
 
 ## Findings relevant to upstream (PR #22381)
 
@@ -91,3 +112,12 @@ reporting upstream:
   proper in-tree consumer of a stable redirect API.
 - **More boards**: the DT and drivers cover the whole IPQ807x
   family; per-board validation reports are the missing piece.
+- **Offload coverage vs the vendor NSS support matrix**: this build
+  offloads NATed IPv4, routed IPv6, PPPoE(-over-VLAN), 802.1Q VLAN
+  flows, DSCP/mark classification, IGS ingress shaping and both Wi-Fi
+  radios. The vendor extras not carried — routed multicast and
+  hardware bridge offload (both above), plus the tunnel/VPN managers
+  (GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec, bonding) — each
+  sit behind their own kernel hooks/managers and are add-on items
+  gated on a real need and a validation pass, not missing core
+  function.

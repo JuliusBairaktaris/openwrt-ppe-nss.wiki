@@ -105,6 +105,43 @@ runtime opt-in. The techniques that made that survivable:
 | `/sys/fs/pstore`, archived by init script | crash console of the previous boot |
 | `dmesg` at drv load | firmware version banner (e.g. `NSS.FW.12.5-210-HK.R`) |
 
+## Verifying offload is actually working
+
+To confirm that forwarded traffic is genuinely riding the firmware (not
+just that counters exist), use a **delta under a confirmed-traversing
+load**, not a static snapshot:
+
+1. **Pin a flow through the router.** On a split-routing test host only
+   some paths traverse the device — drive a sustained download over a
+   path you know hits the WAN (IPv6, or a DNAT/explicit route) and
+   confirm the WAN counters move with it.
+2. **Sample a window straddling the load.** Read counters, hold ~25 s
+   under load, read again. The offload signature:
+   - `pppoe_rx_bytes` (or the WAN port `rx_fw_pkts`) climbs by the
+     transferred volume — the bytes entered via the firmware;
+   - `n2h_n2h_data_byts` (firmware→**host** delivery) climbs by a tiny
+     fraction of that (host sees <0.1 % of the bytes) — the rest was
+     forwarded **inside** the firmware;
+   - per-port glue `tx_redirect_pkts`/`rx_fw_pkts` stay nearly flat for
+     the accelerated flow (it bypasses the host redirect path entirely);
+   - host CPU stays ~idle: `/proc/stat` idle delta ≈ 100 % of the
+     window × nproc, softirq delta near zero, `ksoftirqd` at 0 %.
+   `ecm_nss_ipv{4,6}/accelerated_count` should be non-zero with
+   `pending_accel`/`pending_decel` at 0.
+3. **Read the exception stats as by-design, not as leaks.** The big
+   numbers in `ecm/stats/ecm_v{4,6}_exception_stats`
+   (`local_packets_ignored`, `bcast/mcast_feature_disabled`,
+   `not_ip_pppoe_packet`, `*_tcp_not_estab`/`not_confirm`, fragments)
+   are traffic a flow engine *cannot* accelerate (router-local,
+   broadcast/multicast, ARP/ND/L2, flow-setup first packets). They are
+   the expected residual, not a fault.
+4. **Rule out a competing native engine.** Low host CPU only proves
+   *NSS* offload if nothing else is doing the forwarding: confirm there
+   is **no** nft flowtable (`nft list ruleset | grep -i flowtable`),
+   `firewall.@defaults[0].flow_offloading{,_hw}` is unset, and
+   `ethtool -k <conduit>` shows `hw-tc-offload: off`. Otherwise a host
+   fastpath, not NSS, may be moving the bytes.
+
 ## Gate suite (acceptance tests)
 
 The integration was accepted through staged hardware gates; re-run
