@@ -95,20 +95,16 @@ see [[SQM and Shaping]]). Not fixable host-side.
 
 ## Findings relevant to upstream (PR #22381)
 
-Found during this work and relevant even without NSS; tracked for
-reporting upstream:
+Three `qca_edma` shared-block bugs found during this work are relevant
+even without NSS and are tracked for PR #22381 review; see
+[[Architecture]] "Fact 2" for the full root cause and fixes:
 
-1. **`qca_edma` misc-interrupt handling can storm.** Probe leaves
-   `EDMA_REG_MISC_INT_MASK = 0x1ff` with a handler that reads status
-   but never acks or masks; any sticky misc condition (e.g. flow-
-   control trips) becomes an IRQ storm that wedges the SoC without
-   an oops. Fixed in this tree (mask 0 + self-disarming handler).
+1. **`qca_edma` misc-interrupt handling can storm** — mask left at
+   `0x1ff` with a handler that never acks or masks.
 2. **`edma_irq_disable_all()` overruns the TX interrupt register
-   space** on IPQ807x (8 TX-interrupt slots; the loop wrote into
-   RXFILL registers). Fixed in this tree (bounded loop).
-3. `edma_hw_stop()` clears global state (`PORT_CTRL`, all rings)
-   more broadly than the host owns. In this tree it stops host rings
-   only.
+   space** on IPQ807x (wrote into RXFILL registers).
+3. **`edma_hw_stop()` clears global state too broadly** (`PORT_CTRL`,
+   all rings); now host-rings-only.
 
 ## Roadmap
 
