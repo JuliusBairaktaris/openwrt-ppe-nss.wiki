@@ -35,6 +35,14 @@ on hardware, and the pages say so explicitly where it matters.
   the first validation soak, real stations associated, ECM accelerating
   Wi-Fi client flows, memory flat after the one-time 512MB-profile
   buffer pool growth.
+- **Inter-subnet routing on one bridge (ECM `0030`):** two subnets aliased
+  on a single `br-lan` route between each other in hardware — the
+  `lan1→lan2` hairpin accelerates (`accel_mode=2`, host flat over a 45 s
+  flow), no network-config change.
+- **Multicast offload (`qca-mcs`):** same-subnet multicast is
+  hardware-bridged to snooped members (host flat, vs the old host-flood);
+  the routed L3 path is built at parity with qosmio (needs an mroute daemon
+  + two-VIF topology to exercise).
 - Multi-hour, multi-client production soaks with all four switch ports
   on the firmware data plane: no leaks, no stalls, clean pstore.
 

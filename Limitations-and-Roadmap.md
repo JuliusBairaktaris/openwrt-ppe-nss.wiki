@@ -30,19 +30,38 @@ Wi-Fi bridge members are forwarded by the host until Wi-Fi offload
 makes them NSS interfaces; with offload up they attach on the next
 bridge join.
 
-### Multicast (routed) offload
+### Inter-subnet routing on one bridge — offloaded (in-tree, no config)
 
-Routed multicast is **not** offloaded: ECM is built without
-`ECM_MULTICAST_ENABLE`, so IGMP/MLD-driven multicast forwarding stays
-on the host slow path (visible as `v4/v6_mcast_feature_disabled` in
-the ECM exception stats). Unicast routed/NATed flows are unaffected.
+A common setup aliases two IP subnets on a single `br-lan` (e.g.
+`192.168.1.0/24` + `192.168.2.0/24`). Routing between them is a hairpin —
+in and out the same bridge device — which ECM used to punt to the host
+(`bridge_routed_packet_wrong_hook` climbing 1:1, `accelerated_count +0`).
+The firmware routes it fine (by interface number, same rule shape as
+LAN→WAN); the blocker was purely host-side. ECM patch
+`0030-frontends-accelerate-same-bridge-inter-subnet-routing` drives the
+routed-create from the bridge hook when the ingress is also this bridge
+(gated so genuine WAN→LAN routed traffic is untouched). **Gated:** a
+sustained `lan1↔lan2` flow accelerates (`from=lan1 to=lan2
+accel_mode=2`), host-exception counter flat — hardware-offloaded with no
+network-config change.
 
-The throughput-relevant case for this feature is high-rate routed
-multicast such as operator IPTV. Enabling it means building ECM with
-`ECM_MULTICAST_ENABLE=y`, running a multicast routing daemon
-(igmpproxy/omcproxy), and validating the firmware multicast connection
-path (the `ppe conn mc *` counters, currently unused). The firmware
-supports it; the work is host-side plumbing plus a gate.
+### Multicast offload (qca-mcs)
+
+`qca-mcs` IGMP/MLD snooping + `ECM_MULTICAST_ENABLE=y` are now built (the
+kernel bridge/ipmr hooks are kernel patch `0971`; qca-mcs is loaded
+runtime-opt-in by `nss-up`, no AUTOLOAD).
+
+- **Same-subnet (bridged) multicast is offloaded:** with a snooped member,
+  the PPE hardware-bridges the stream to subscribed ports and the router
+  host stays flat (verified — the old image flooded it to the host 1:1).
+- **Routed/replicated L3 multicast** (the ECM `mc_create` rule → fw path)
+  is fully plumbed and **byte-for-byte at parity with qosmio**, but it only
+  fires with (a) a userspace multicast-routing daemon (igmpproxy/smcroute)
+  installing a kernel MFC entry and (b) the second subnet on its own netdev
+  — one bridge is a single ipmr VIF (a hairpin ECM filters out). qosmio's
+  default image behaves identically; this is operational setup, not a code
+  gap. Test recipe (smcroute + two-VIF split) is in
+  `device-logs/multicast-l3-investigation.json`.
 
 ### Wi-Fi offload (ath11k) — integrated, with bounds
 
