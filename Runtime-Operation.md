@@ -67,22 +67,29 @@ modprobe qca-nss-drv
 #    interfaces.
 modprobe qca-nss-bridge-mgr
 
-# 5. Optional: ECM connection offload.
+# 5. Optional: multicast snooping. Load before ECM so the ECM
+#    multicast classifier binds qca-mcs's IGMP/MLD membership hooks;
+#    snooped groups are then replicated in PPE hardware instead of
+#    host-flooded to every bridge port. ECM is built with
+#    ECM_MULTICAST_ENABLE=y, so qca-mcs is a hard dependency of ecm.ko.
+modprobe qca-mcs
+
+# 6. Optional: ECM connection offload.
 sysctl -w net.netfilter.nf_conntrack_events=1
 modprobe ecm front_end_selection=1
 echo 1 > /sys/kernel/debug/ecm/front_end_ipv4/accel_delay_pkts
 echo 1 > /sys/kernel/debug/ecm/front_end_ipv6/accel_delay_pkts
 
-# 6. Optional: PPPoE offload manager. It only catches sessions
+# 7. Optional: PPPoE offload manager. It only catches sessions
 #    created AFTER it loads — bounce the WAN afterwards.
 modprobe qca-nss-pppoe
 ifup wan
 
-# 7. Optional: flush stale state so new flows take the fast path.
+# 8. Optional: flush stale state so new flows take the fast path.
 echo 1 > /sys/kernel/debug/ecm/state/defunct_all
 echo f > /proc/net/nf_conntrack   # flush conntrack
 
-# 8. Optional: SQM (see the SQM page). The sqm-scripts hotplug will
+# 9. Optional: SQM (see the SQM page). The sqm-scripts hotplug will
 #    have skipped its interface while NSS was down; restart it.
 /etc/init.d/sqm restart
 ```

@@ -130,11 +130,14 @@ load**, not a static snapshot:
    `pending_accel`/`pending_decel` at 0.
 3. **Read the exception stats as by-design, not as leaks.** The big
    numbers in `ecm/stats/ecm_v{4,6}_exception_stats`
-   (`local_packets_ignored`, `bcast/mcast_feature_disabled`,
+   (`local_packets_ignored`, `bcast_feature_disabled`,
    `not_ip_pppoe_packet`, `*_tcp_not_estab`/`not_confirm`, fragments)
    are traffic a flow engine *cannot* accelerate (router-local,
-   broadcast/multicast, ARP/ND/L2, flow-setup first packets). They are
-   the expected residual, not a fault.
+   broadcast/BUM flooding, ARP/ND/L2, flow-setup first packets). They
+   are the expected residual, not a fault. (Snooped multicast is *not*
+   in this bucket: with `qca-mcs` + `ECM_MULTICAST_ENABLE=y` it is
+   replicated in PPE hardware, so `mcast_feature_disabled` no longer
+   fires.)
 4. **Rule out a competing native engine.** Low host CPU only proves
    *NSS* offload if nothing else is doing the forwarding: confirm there
    is **no** nft flowtable (`nft list ruleset | grep -i flowtable`),
