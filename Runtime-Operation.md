@@ -60,25 +60,37 @@ echo 0x3c > /sys/kernel/debug/qca-ppe-nss/fw_mask
 #    by itself and this modprobe is a no-op.)
 modprobe qca-nss-drv
 
-# 4. Optional: ECM connection offload.
+# 4. Optional: hardware bridge offload. Load after the firmware is up
+#    and before ECM, so the firmware bridge interface exists when ECM
+#    classifies bridged flows. On load it joins the existing bridge's
+#    wired members; Wi-Fi members are skipped until they are NSS
+#    interfaces.
+modprobe qca-nss-bridge-mgr
+
+# 5. Optional: ECM connection offload.
 sysctl -w net.netfilter.nf_conntrack_events=1
 modprobe ecm front_end_selection=1
 echo 1 > /sys/kernel/debug/ecm/front_end_ipv4/accel_delay_pkts
 echo 1 > /sys/kernel/debug/ecm/front_end_ipv6/accel_delay_pkts
 
-# 5. Optional: PPPoE offload manager. It only catches sessions
+# 6. Optional: PPPoE offload manager. It only catches sessions
 #    created AFTER it loads — bounce the WAN afterwards.
 modprobe qca-nss-pppoe
 ifup wan
 
-# 6. Optional: flush stale state so new flows take the fast path.
+# 7. Optional: flush stale state so new flows take the fast path.
 echo 1 > /sys/kernel/debug/ecm/state/defunct_all
 echo f > /proc/net/nf_conntrack   # flush conntrack
 
-# 7. Optional: SQM (see the SQM page). The sqm-scripts hotplug will
+# 8. Optional: SQM (see the SQM page). The sqm-scripts hotplug will
 #    have skipped its interface while NSS was down; restart it.
 /etc/init.d/sqm restart
 ```
+
+To confirm bridged forwarding is in hardware rather than the host
+bridge: run a LAN↔LAN transfer between two wired ports and watch host
+CPU stay near idle (software bridging shows high softirq), and check
+the bridge VSI member mask in `PPE_VSI_TBL` covers the member ports.
 
 ## ath11k Wi-Fi offload bring-up
 

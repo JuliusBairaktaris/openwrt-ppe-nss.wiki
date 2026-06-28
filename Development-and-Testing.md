@@ -141,6 +141,23 @@ load**, not a static snapshot:
    `firewall.@defaults[0].flow_offloading{,_hw}` is unset, and
    `ethtool -k <conduit>` shows `hw-tc-offload: off`. Otherwise a host
    fastpath, not NSS, may be moving the bytes.
+5. **Bridged (LAN↔LAN) offload.** For same-subnet traffic between two
+   devices on *different wired bridge ports*, the signature is the
+   ingress port's glue `rx_fw_pkts` staying **flat** under a sustained
+   unicast load (the firmware bridges it) versus climbing one-per-frame
+   (the host is software-bridging — i.e. the bridge manager is not
+   active for that port). A flood-ping between two LAN hosts on
+   different ports makes the difference unmistakable, and the RTT drops
+   when it goes hardware.
+
+**Reading PPE registers directly** (VSI / L3_VP tables, FDB): the image
+needs `CONFIG_KERNEL_DEVMEM=y`. On arm64 only an **`mmap`** of `/dev/mem`
+maps device MMIO — the `read()` path (busybox `devmem`, `dd if=/dev/mem`)
+returns nothing for register space. A tiny static `mmap`+`PROT_READ`
+helper cross-compiled with the target toolchain does the job. The VSI
+table is at `PPE_L2_BASE + 0x1800 + vsi*0x10`; the port→VSI map is the
+**`+4` word** of `PPE_L3_VP_PORT_TBL(port)` (bits 14:10 = VSI, bit 9 =
+valid); the bridged wired ports read back the shared bridge VSI.
 
 ## Gate suite (acceptance tests)
 

@@ -5,22 +5,30 @@ and findings that matter beyond this project.
 
 ## Not supported (by design, for now)
 
-### Hardware bridge offload (nss-bridge-mgr)
+### Bridge offload: VLAN members, bonding, OVS
 
-Bridged (same-L2) traffic between ports is forwarded by the Linux
-bridge in software; ECM still accelerates routed/NATed flows. The
-vendor `nss-bridge-mgr` was audited and deliberately **not** ported:
+Wired Linux-bridge L2 forwarding **is** offloaded to the firmware (see
+*Hardware bridge offload* in [[Architecture]]). Three parts of the
+vendor `nss-bridge-mgr` are deliberately **not** carried, because each
+needs infrastructure this stack drops and none affects a plain LAN
+bridge:
 
-- it makes ~47 `fal_*` calls into qca-ssdk (plus `vlan-mgr`'s ~25,
-  which it requires, plus bonding hooks) — none of which exist on
-  the upstream `qca_ppe` driver, which has no ACL layer;
-- the firmware accepts only one port per VSI (see [[Architecture]]),
-  so shared-bridge-VSI semantics need a real redesign through the
-  firmware's bridge interface, not a port of the vendor code.
+- **VLAN sub-interfaces as bridge members** (e.g. `eth0.100` enslaved
+  to a bridge) need `vlan-mgr`, a separate manager making ~25 `fal_*`
+  ssdk calls. Plain ports and kernel VLAN-filtering bridges
+  (`bridge vlan ...`, handled by qca_ppe's own DSA VLAN ops) are
+  unaffected; only a tagged netdev used as a member falls back to the
+  software bridge. Porting it would mirror the bridge-mgr decoupling:
+  re-point vlan-mgr's ssdk calls onto `qca_ppe_vlan.c`, resolving the
+  same single-writer question for the VLAN translation tables.
+- **Bonding/LAG members** need the QSDK kernel bonding hooks
+  (`bond_get_id`) this tree does not carry; LAG-in-bridge therefore
+  stays on the host.
+- **OpenVSwitch** bridges need `ovsmgr`; the OVS path is compiled out.
 
-Software bridging soaks fine at multi-hundred-Mbit rates; revisit
-only with a concrete same-subnet throughput need (routed/NATed flows
-are already accelerated regardless).
+Wi-Fi bridge members are forwarded by the host until Wi-Fi offload
+makes them NSS interfaces; with offload up they attach on the next
+bridge join.
 
 ### Multicast (routed) offload
 
@@ -123,10 +131,10 @@ even without NSS and are tracked for PR #22381 review; see
   family; per-board validation reports are the missing piece.
 - **Offload coverage vs the vendor NSS support matrix**: this build
   offloads NATed IPv4, routed IPv6, PPPoE(-over-VLAN), 802.1Q VLAN
-  flows, DSCP/mark classification, IGS ingress shaping and both Wi-Fi
-  radios. The vendor extras not carried — routed multicast and
-  hardware bridge offload (both above), plus the tunnel/VPN managers
-  (GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec, bonding) — each
-  sit behind their own kernel hooks/managers and are add-on items
-  gated on a real need and a validation pass, not missing core
-  function.
+  flows, DSCP/mark classification, IGS ingress shaping, hardware
+  bridging of wired LAN ports, and both Wi-Fi radios. The vendor
+  extras not carried — routed multicast (above), VLAN-over-bridge /
+  bonding / OVS bridge members (above), plus the tunnel/VPN managers
+  (GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec) — each sit behind
+  their own kernel hooks/managers and are add-on items gated on a real
+  need and a validation pass, not missing core function.

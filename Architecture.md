@@ -160,9 +160,9 @@ firmware behaviors shape the design (all measured live):
    shared `br-lan` bridge VSI therefore cannot be used for member
    ports — with it, only the first member ever attached. The legacy
    stack never hit this because qca-ssdk gave every port a unique
-   default VSI, and bridge-VSI sharing was `nss-bridge-mgr`'s job
-   through the firmware's own bridge interface (not implemented
-   here; see [[Limitations and Roadmap]]).
+   default VSI, and bridge-VSI sharing is `nss-bridge-mgr`'s job
+   through the firmware's own bridge interface (see *Hardware bridge
+   offload* below).
    → `qca_ppe` allocates a **private VSI per user port** on first
    use (`qca_ppe_port_fw_vsi_get()`).
 2. **The firmware zeroes the member/flood masks of any VSI it is
@@ -180,10 +180,46 @@ firmware behaviors shape the design (all measured live):
    `port_vsi[]` intent cache first (hardware is only a fallback),
    and standalone ports are kept on the default VSI in that cache.
 
-Bridging between ports currently happens in software (the Linux
-bridge), which soaks fine at these speeds; ECM still accelerates
-routed/NATed flows. Hardware bridge offload would need the
-bridge-manager redesign described in [[Limitations and Roadmap]].
+These three facts also shape hardware bridge offload, below.
+
+## Hardware bridge offload (nss-bridge-mgr)
+
+Bridged (same-L2) traffic between the wired ports of a Linux bridge is
+forwarded by the NSS firmware in hardware, and ECM accelerates bridged
+flows. Without the manager the firmware exceptions those frames to the
+host Linux bridge (software bridging — every frame on the CPU); with it,
+the firmware forwards them port-to-port itself. Measured on an AX3600
+(unicast between two devices on different wired ports): the host goes
+from seeing every frame to seeing none of them. The work splits so
+`qca_ppe` stays the single PPE-table writer:
+
+- **qca_ppe owns the PPE side.** When DSA user ports join a Linux
+  bridge it already allocates one shared VSI for that bridge and
+  programs its member/flood masks (`port_bridge_join`). Per-port STP
+  state is the DSA `port_stp_state_set` path.
+- **nss-bridge-mgr owns the firmware side.** It registers a firmware
+  bridge interface for the Linux bridge, reuses qca_ppe's shared VSI
+  (`qca_ppe_bridge_vsi_get()`) instead of allocating its own,
+  `vsi_assign`s it to the bridge interface, and sends the per-port
+  join/leave messages — the join is what makes the firmware reclassify
+  that port's ingress into the bridge VSI (so its L2 lookups happen in
+  the bridge's forwarding domain instead of the port-private slow path).
+  Fact 2 applies to the bridge VSI too, so it re-asserts the masks with
+  `qca_ppe_bridge_vsi_refresh()` after every assign and join.
+- **MAC roaming.** A bridge FDB-move notifier flushes the stale PPE
+  entry via `qca_ppe_fdb_del()` so the firmware stops forwarding to the
+  old port (the same `br_fdb_update_notifier_list` the ECM
+  node-defunct handler consumes; the payload is a `struct br_fdb_event`).
+
+The manager loads at runtime after the data plane is up; on load it
+walks the existing bridge's members and joins them, since a netdevice
+notifier replays `NETDEV_REGISTER` but not `NETDEV_CHANGEUPPER`.
+
+Scope: only the wired DSA ports of a bridge are offloaded. Wi-Fi
+members are not NSS interfaces until Wi-Fi offload is active, so
+Wi-Fi↔anything stays host-side; such members are skipped cleanly. VLAN
+sub-interfaces as bridge members, bonding, and OVS are not offloaded
+(see [[Limitations and Roadmap]]).
 
 ## ECM (connection offload) on this stack
 

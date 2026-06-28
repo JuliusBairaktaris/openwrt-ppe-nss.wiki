@@ -14,10 +14,10 @@ contradict folklore).
   and `staging_dir` so every kmod is rebuilt against the new layout.
 - **`kmod-qca-nss-drv-qdisc` / `kmod-qca-nss-drv-igs`** (feed): the
   NSS qdiscs (`nsstbl`, `nssfq_codel`, …) and the `act_nssmirred`
-  ingress action. Built with `NSS_QDISC_PPE_ENABLE=n` — PPE shaper
-  mode and NSS-bridge qdisc attach need qca-ssdk and bridge-mgr,
-  neither of which exists here; the firmware accel mode
-  (`accel_mode 0`) used for everything below is unaffected.
+  ingress action. Built with `NSS_QDISC_PPE_ENABLE=n` — the PPE shaper
+  mode needs qca-ssdk, which does not exist on this stack; the
+  firmware accel mode (`accel_mode 0`) used for everything below is
+  unaffected.
 - **iproute2 patches** (openwrt tree): `tc` parsers for the NSS
   qdiscs and the `nssmirred` action.
 - **`sqm-scripts-nss`** (feed): ships exactly one queue setup
