@@ -56,8 +56,11 @@ case printing, when mapping cables to ports.
 
 | Device | Status |
 |---|---|
-| Xiaomi AX3600 (IPQ8071A, 512 MB) | Fully validated: firmware path on all 4 ports, ECM NAT/PPPoE at line rate, NSS SQM, production soaks |
+| Xiaomi AX3600 (IPQ8071A, 512 MB) | Fully validated: firmware path on all 4 ports, ECM NAT/PPPoE at line rate, NSS SQM, hardware bridge offload, wifili Wi-Fi offload (both radios), production soaks |
 | Other IPQ807x-family boards | DT nodes present, same drivers and port model; not yet hardware-tested — reports welcome |
 
-Wi-Fi (ath11k) runs on the host stack on all devices; NSS Wi-Fi
-offload is not integrated (see [[Limitations and Roadmap]]).
+Wi-Fi (ath11k) boots in **host mode** on all devices; the NSS **wifili**
+offload (both radios on the NSS data path) is integrated and moved onto
+the NSS path at runtime by `nss-up` — validated on the AX3600 (see
+[[Runtime Operation]] for bring-up and [[Limitations and Roadmap]] for
+the bounds).
