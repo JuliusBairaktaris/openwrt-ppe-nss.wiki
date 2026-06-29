@@ -31,13 +31,16 @@ branch per release train:
 - `NHSS.QSDK.12.5.x` — pairs with SPF 12.5 (the published firmware).
   **Frozen**: nss-drv's last 12.5 commit is from April 2024.
 - `NHSS.QSDK.13.0.x` — SPF 13.0 train; no public firmware.
-- `win.nss.1.0 / 1.1 / 1.10` — the current "WIN" train. **Actively
-  maintained** (nss-drv head December 2025, ECM January 2026), still
-  carries the IPQ807x HAL; its matching firmware has never been
-  published. `win.nss.1.10` is an April 2025 snapshot fully contained
-  in `win.nss.1.1`.
+- `win.nss.1.1` → `NHSS.QSDK.14.0.r8` — the actively maintained line.
+  `win.nss.1.1` (nss-drv head December 2025, ECM January 2026) is the
+  lineage; **`NHSS.QSDK.14.0.r8` is the same codebase a few commits
+  further along** and is what drv/mcs/ecm pin today (see Feed pins below
+  and `docs/qsdk14-migration-assessment.md`). Both still carry the
+  IPQ807x HAL; the matching NSS firmware has never been published, and
+  QSDK 14.0 dropped Hawkeye firmware entirely (drivers advance, firmware
+  stays 12.5-210).
 
-## Why this feed pairs win.nss.1.1 host sources with 12.5 firmware
+## Why this feed pairs a 14.0.r8 host stack with 12.5 firmware
 
 The release-coherent choice ("12.5 host sources for 12.5 firmware")
 was tried first and rejected on evidence:
@@ -48,27 +51,28 @@ was tried first and rejected on evidence:
   kernels); `win.nss.1.1` fixed that in the vendor tree. Every such
   gap on a frozen branch becomes a local patch this project would
   own forever.
-- The mixed pairing — `win.nss.1.1` host driving 12.5-210 firmware —
-  is what this stack was brought up, gated and production-soaked on,
-  and the same pairing the wider community NSS builds (qosmio) ship.
-  The host/firmware wire interface is exercised constantly at
-  runtime; it is verified, not assumed.
+- The mixed pairing — a maintained host stack (now `NHSS.QSDK.14.0.r8`,
+  the same lineage beyond `win.nss.1.1`) driving 12.5-210 firmware — is
+  what this stack was brought up, gated and production-soaked on, and
+  the same pairing the wider community NSS builds (qosmio) ship. The
+  host/firmware wire interface is exercised constantly at runtime; it is
+  verified, not assumed.
 
 ## Feed pins
 
 | Package | Repo | Pin | Rationale |
 |---|---|---|---|
-| `qca-nss-drv` | clo/qsdk/oss/lklm/nss-drv | `6aa14c7` (2025-12-26) | Tip of `win.nss.1.1`. |
-| `qca-nss-ecm` | clo/qsdk/oss/lklm/qca-nss-ecm | `fafe228` (2026-01-16) | Tip of `win.nss.1.1`; most recent ECM in existence, NSS front end fully retained. |
-| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` (2024-09-11) | No curated win.nss.1.1 clients *source* branch exists (the nss-host monorepo ships a clients recipe, PKG_BRANCH:=master, dynamic); 51be82d (NHSS.QSDK.12.5.5, 2024-09-11) is the newest nss-clients commit on any maintained branch, so the pin tracks it. |
-| `qca-mcs` | clo/qsdk/oss/lklm/qca-mcs | `da120b15` (2025-10-08) | Tip of `win.nss.1.1`. IGMP/MLD snooping for multicast offload; the older 12.5 pin had a 5-vs-6-arg `mc_bridge_get_if` API skew vs our newer ECM. |
-| `nss-firmware` | qosmio/qca-sdk-nss-fw | 12.5 Release 210 | Newest published firmware (see above). |
+| `qca-nss-drv` | clo/qsdk/oss/lklm/nss-drv | `d7ef98b1d3d3` (2026-04-10) | Tip of `NHSS.QSDK.14.0.r8`. `exports/` ABI to the EDMA glue unchanged by the migration. |
+| `qca-nss-ecm` | clo/qsdk/oss/lklm/qca-nss-ecm | `b6af8ffbd52b` (2026-06-24) | Tip of `NHSS.QSDK.14.0.r8`; most recent ECM in existence, NSS front end fully retained; patch stack re-ported 19 → 16. |
+| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` (2024-09-11) | Unchanged by the 14.0 migration — no 14.0 (or `win.nss.1.1`) clients *source* branch exists; `51be82d` (NHSS.QSDK.12.5.5) is the newest nss-clients commit on any maintained branch, so the pin tracks it. |
+| `qca-mcs` | clo/qsdk/oss/lklm/qca-mcs | `063a4679ed22` (2026-04-29) | Tip of `NHSS.QSDK.14.0.r8`. IGMP/MLD snooping for multicast offload; the `mc_api` ABI to ECM is unchanged from the 12.5 line. |
+| `nss-firmware` | qosmio/qca-sdk-nss-fw | 12.5 Release 210 | Newest published firmware (see above); 14.0 dropped Hawkeye firmware, so 12.5-210 stays. |
 
-A full per-package staleness audit (and a deferred QSDK-14.0.r8 migration
-assessment) lives in `docs/pin-audit.md` and `docs/qsdk14-migration-assessment.md`.
+A full per-package staleness audit, and the executed QSDK-14.0.r8 migration
+record, live in `docs/pin-audit.md` and `docs/qsdk14-migration-assessment.md`.
 
-When bumping a pin: check the branch heads on CodeLinaro
-(`git ls-remote --heads <repo> 'win.*'`), re-verify the firmware
+When bumping a pin: check the release tips on CodeLinaro
+(`git ls-remote <repo> 'NHSS.QSDK.14.*'`), re-verify the firmware
 situation, and expect to re-run the hardware gates — the wire
 interface is the contract.
 
