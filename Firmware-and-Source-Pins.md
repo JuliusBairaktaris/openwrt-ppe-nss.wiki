@@ -60,7 +60,7 @@ was tried first and rejected on evidence:
 |---|---|---|---|
 | `qca-nss-drv` | clo/qsdk/oss/lklm/nss-drv | `6aa14c7` (2025-12-26) | Tip of `win.nss.1.1`. |
 | `qca-nss-ecm` | clo/qsdk/oss/lklm/qca-nss-ecm | `fafe228` (2026-01-16) | Tip of `win.nss.1.1`; most recent ECM in existence, NSS front end fully retained. |
-| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` (2024-09-11) | Tip of `NHSS.QSDK.12.5.5` — the legacy clients (qdisc, pppoe) were **never carried into the `win.*` lines**; this is the newest nss-clients commit anywhere. |
+| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` (2024-09-11) | No curated win.nss.1.1 clients *source* branch exists (the nss-host monorepo ships a clients recipe, PKG_BRANCH:=master, dynamic); 51be82d (NHSS.QSDK.12.5.5, 2024-09-11) is the newest nss-clients commit on any maintained branch, so the pin tracks it. |
 | `qca-mcs` | clo/qsdk/oss/lklm/qca-mcs | `da120b15` (2025-10-08) | Tip of `win.nss.1.1`. IGMP/MLD snooping for multicast offload; the older 12.5 pin had a 5-vs-6-arg `mc_bridge_get_if` API skew vs our newer ECM. |
 | `nss-firmware` | qosmio/qca-sdk-nss-fw | 12.5 Release 210 | Newest published firmware (see above). |
 

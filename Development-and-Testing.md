@@ -127,10 +127,10 @@ load**, not a static snapshot:
    - host CPU stays ~idle: `/proc/stat` idle delta ≈ 100 % of the
      window × nproc, softirq delta near zero, `ksoftirqd` at 0 %.
    `ecm_nss_ipv{4,6}/accelerated_count` should be non-zero with
-   `pending_accel`/`pending_decel` at 0.
+   `pending_accel_count`/`pending_decel_count` at 0.
 3. **Read the exception stats as by-design, not as leaks.** The big
    numbers in `ecm/stats/ecm_v{4,6}_exception_stats`
-   (`local_packets_ignored`, `bcast_feature_disabled`,
+   (`local_packets_ignored`, `bcast_packet_ignored`,
    `not_ip_pppoe_packet`, `*_tcp_not_estab`/`not_confirm`, fragments)
    are traffic a flow engine *cannot* accelerate (router-local,
    broadcast/BUM flooding, ARP/ND/L2, flow-setup first packets). They
