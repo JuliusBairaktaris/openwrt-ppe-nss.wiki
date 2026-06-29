@@ -77,8 +77,7 @@ modprobe qca-mcs
 # 6. Optional: ECM connection offload.
 sysctl -w net.netfilter.nf_conntrack_events=1
 modprobe ecm front_end_selection=1
-echo 1 > /sys/kernel/debug/ecm/front_end_ipv4/accel_delay_pkts
-echo 1 > /sys/kernel/debug/ecm/front_end_ipv6/accel_delay_pkts
+echo 1 > /sys/kernel/debug/ecm/ecm_classifier_default/accel_delay_pkts
 
 # 7. Optional: PPPoE offload manager. It only catches sessions
 #    created AFTER it loads — bounce the WAN afterwards.
@@ -86,7 +85,7 @@ modprobe qca-nss-pppoe
 ifup wan
 
 # 8. Optional: flush stale state so new flows take the fast path.
-echo 1 > /sys/kernel/debug/ecm/state/defunct_all
+echo 1 > /sys/kernel/debug/ecm/ecm_db/defunct_all
 echo f > /proc/net/nf_conntrack   # flush conntrack
 
 # 9. Optional: SQM (see the SQM page). The sqm-scripts hotplug will

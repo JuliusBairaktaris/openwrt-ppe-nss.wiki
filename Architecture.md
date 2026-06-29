@@ -137,8 +137,8 @@ Arming happens strictly at runtime (see [[Runtime Operation]]):
    `identity_mask`) exercises the same plumbing while returning
    frames to the host EDMA path — useful for plumbing tests.
 5. RX: firmware delivers via `nss_dp_receive()`; the glue runs
-   `eth_type_trans()`, updates tstats, sets `offload_fwd_mark` the
-   same way the OOB tagger does, and hands the skb to
+   `eth_type_trans()`, updates tstats, leaves `offload_fwd_mark` at 0
+   (matching the OOB tagger's host-receive path), and hands the skb to
    `napi_gro_receive()`.
 6. A netdev notifier tracks UP / DOWN / CHANGE / CHANGEMTU /
    CHANGEADDR / CHANGEUPPER / UNREGISTER. Restore is host-side-only
@@ -173,12 +173,14 @@ firmware behaviors shape the design (all measured live):
    → `qca_ppe_port_fw_vsi_refresh()` re-asserts `{port, CPU}`
    membership and flood masks after **every** vsi_assign.
 3. **The firmware clears the hardware L3_VP VSI-valid bit when it
-   releases a port** (vsi_unassign at detach/link-down). A getter
-   that reads only hardware therefore "forgets" never-bridged ports
-   after their first detach.
-   → `qca_ppe_port_vsi_get()` answers from the driver's own
-   `port_vsi[]` intent cache first (hardware is only a fallback),
-   and standalone ports are kept on the default VSI in that cache.
+   releases a port** (vsi_unassign at detach/link-down), so a getter
+   that read hardware would "forget" never-bridged ports after their
+   first detach.
+   → `qca_ppe_port_fw_vsi_get()` (qca_ppe_main.c, EXPORT_SYMBOL_GPL)
+   never reads hardware: it answers from the driver's own per-port
+   `port_fw_vsi[]` private-VSI cache, which survives detach, and
+   allocates a *fresh* private VSI on first use. There is no
+   default-VSI fallback.
 
 These three facts also shape hardware bridge offload, below.
 
