@@ -1,159 +1,143 @@
 # Limitations and Roadmap
 
-What this stack deliberately does not do, what is deferred and why,
-and findings that matter beyond this project.
+What this stack deliberately does not offload, what is deferred and why, and
+findings that matter beyond this project.
 
-## Not supported (by design, for now)
+## Not offloaded (by design, for now)
 
-### Bridge offload: VLAN members, bonding, OVS
+### Bridge members: VLAN sub-interfaces, bonding, OVS
 
-Wired Linux-bridge L2 forwarding **is** offloaded to the firmware (see
-*Hardware bridge offload* in [[Architecture]]). Three parts of the
-vendor `nss-bridge-mgr` are deliberately **not** carried, because each
-needs infrastructure this stack drops and none affects a plain LAN
-bridge:
+Wired Linux-bridge L2 forwarding **is** offloaded (see *Hardware bridge offload*
+in [[Architecture]]). Three parts of the vendor `nss-bridge-mgr` are
+deliberately not carried, because each needs infrastructure this stack drops and
+none affects a plain LAN bridge:
 
-- **VLAN sub-interfaces as bridge members** (e.g. `eth0.100` enslaved
-  to a bridge) need `vlan-mgr`, a separate manager making ~25 `fal_*`
-  ssdk calls. Plain ports and kernel VLAN-filtering bridges
-  (`bridge vlan ...`, handled by qca_ppe's own DSA VLAN ops) are
-  unaffected; only a tagged netdev used as a member falls back to the
-  software bridge. Porting it would mirror the bridge-mgr decoupling:
-  re-point vlan-mgr's ssdk calls onto `qca_ppe_vlan.c`, resolving the
-  same single-writer question for the VLAN translation tables.
-- **Bonding/LAG members** need the QSDK kernel bonding hooks
-  (`bond_get_id`) this tree does not carry; LAG-in-bridge therefore
-  stays on the host.
+- **VLAN sub-interfaces as bridge members** (e.g. `eth0.100` enslaved to a
+  bridge) need `vlan-mgr`, a separate manager making ~25 `fal_*` ssdk calls.
+  Plain ports and kernel VLAN-filtering bridges (`bridge vlan ...`, handled by
+  `qca_ppe`'s own DSA VLAN ops) are unaffected; only a tagged netdev used as a
+  member falls back to the software bridge. Porting it would mirror the
+  bridge-mgr decoupling: re-point vlan-mgr's ssdk calls onto `qca_ppe_vlan.c`.
+- **Bonding/LAG members** need the QSDK kernel bonding hooks (`bond_get_id`)
+  this tree does not carry; LAG-in-bridge stays on the host.
 - **OpenVSwitch** bridges need `ovsmgr`; the OVS path is compiled out.
 
-Wi-Fi bridge members are forwarded by the host until Wi-Fi offload
-makes them NSS interfaces; with offload up they attach on the next
-bridge join.
+Wi-Fi bridge members are forwarded by the host until Wi-Fi offload makes them
+NSS interfaces; with offload up they attach on the next bridge join.
 
 ### Inter-subnet routing on one bridge — offloaded (in-tree, no config)
 
 A common setup aliases two IP subnets on a single `br-lan` (e.g.
-`192.168.1.0/24` + `192.168.2.0/24`). Routing between them is a hairpin —
-in and out the same bridge device — which ECM used to punt to the host
-(`bridge_routed_packet_wrong_hook` climbing 1:1, `accelerated_count +0`).
-The firmware routes it fine (by interface number, same rule shape as
-LAN→WAN); the blocker was purely host-side. ECM patch
-`0030-frontends-accelerate-same-bridge-inter-subnet-routing` drives the
-routed-create from the bridge hook when the ingress is also this bridge
-(gated so genuine WAN→LAN routed traffic is untouched). **Gated:** a
-sustained `lan1↔lan2` flow accelerates (`from=lan1 to=lan2
-accel_mode=2`), host-exception counter flat — hardware-offloaded with no
-network-config change.
+`192.168.1.0/24` + `192.168.2.0/24`). Routing between them is a hairpin — in and
+out the same bridge device — which ECM used to punt to the host. The firmware
+routes it fine (by interface number, same rule shape as LAN→WAN); the blocker
+was purely host-side. ECM patch `0030` drives the routed-create from the bridge
+hook when the ingress is also this bridge (gated so genuine WAN→LAN routed
+traffic is untouched). Validated: a sustained `lan1↔lan2` flow accelerates
+(`from=lan1 to=lan2 accel_mode=2`), host-exception counter flat — offloaded with
+no network-config change.
 
-### Multicast offload (qca-mcs)
+### Multicast
 
-`qca-mcs` IGMP/MLD snooping + `ECM_MULTICAST_ENABLE=y` are now built (the
-kernel bridge/ipmr hooks are kernel patch `0971`; qca-mcs is loaded
-runtime-opt-in by `nss-up`, no AUTOLOAD).
+`qca-mcs` IGMP/MLD snooping + `ECM_MULTICAST_ENABLE=y` are built (the kernel
+bridge/ipmr hooks are kernel patch `0971`; qca-mcs is loaded runtime-opt-in by
+`nss-up`, no AUTOLOAD).
 
-- **Same-subnet (bridged) multicast is offloaded:** with a snooped member,
-  the PPE hardware-bridges the stream to subscribed ports and the router
-  host stays flat (verified — the old image flooded it to the host 1:1).
-- **Routed/replicated L3 multicast** (the ECM `mc_create` rule → fw path)
-  is fully plumbed and **byte-for-byte at parity with qosmio**, but it only
-  fires with (a) a userspace multicast-routing daemon (igmpproxy/smcroute)
-  installing a kernel MFC entry and (b) the second subnet on its own netdev
-  — one bridge is a single ipmr VIF (a hairpin ECM filters out). qosmio's
-  default image behaves identically; this is operational setup, not a code
-  gap. Test recipe (smcroute + two-VIF split) is in
-  `device-logs/multicast-l3-investigation.json`.
+- **Same-subnet (bridged) multicast is offloaded:** with a snooped member, the
+  PPE hardware-bridges the stream to subscribed ports and the host stays flat
+  (the old image flooded it to the host 1:1).
+- **Routed/replicated L3 multicast** (the ECM `mc_create` rule → firmware path)
+  is fully plumbed and byte-for-byte at parity with qosmio, but it only fires
+  with (a) a userspace multicast-routing daemon installing a kernel MFC entry
+  and (b) the second subnet on its own netdev (one bridge is a single ipmr VIF,
+  a hairpin ECM filters out). The default image does **not** bundle a multicast
+  daemon — there is no WAN/IPTV multicast source on the reference network. To
+  enable it in a fork, add `igmpproxy` (or `smcroute`) and a two-VIF topology;
+  ECM then offloads each MFC entry. qosmio's default image behaves identically;
+  this is operational setup, not a code gap.
 
 ### Wi-Fi offload (ath11k) — integrated, with bounds
 
-Integrated: the wifili data path runs both Wi-Fi radios (QCN5024 + QCN5054) on the
-NSS cores; see [[Architecture]] and [[Runtime Operation]]. Bounds:
+The wifili data path runs both radios (QCN5024 + QCN5054) on the NSS cores; see
+[[Architecture]] and [[Runtime Operation]]. Bounds:
 
-- **NSS mesh offload is not wired up** — it requires NSS firmware
-  11.4, and this tree ships 12.5. Plain (host) mesh still works.
-- Changing `nss_offload` requires re-probing the radio (the bring-up
-  script does a platform unbind/bind); it is not a live toggle.
-- The carried Wi-Fi patch set (from the vendor lineage) was audited
-  against pristine backports 6.18.26: the verifiably obsolete and
-  dead patches have been dropped (89 remain), the mesh chain and the
-  stats/diagnostics group are droppable with quilt regeneration, and
-  a dozen generic ath11k fixes are candidates for upstream
-  submission independent of NSS.
+- **NSS mesh offload is not wired up** — it requires NSS firmware 11.4, and this
+  tree ships 12.5. Plain (host) mesh still works.
+- Changing `nss_offload` requires re-probing the radio (a platform
+  unbind/bind); it is not a live toggle.
+- The carried Wi-Fi patch set was audited against pristine backports 6.18.26:
+  the verifiably obsolete and dead patches were dropped (89 remain), the mesh
+  chain and the stats/diagnostics group are droppable with quilt regeneration,
+  and a dozen generic ath11k fixes are candidates for upstream submission.
 
 ### Bonding/LAG, tunnels, IPsec/DTLS, vendor netlink
 
-Compiled out or not packaged. The kernel-side bonding hooks come from
-QSDK kernel patches this tree does not carry; the tunnel/crypto
-managers depend on `nss-crypto`/`cfi` stacks that were out of scope.
-PPTP and L2TPv2 ECM interface support is compiled out (no kernel
-hooks); plain PPPoE offload is fully supported.
+Compiled out or not packaged. The kernel-side bonding hooks come from QSDK
+kernel patches this tree does not carry; the tunnel/crypto managers depend on
+`nss-crypto`/`cfi` stacks that were out of scope. PPTP and L2TPv2 ECM interface
+support is compiled out (no kernel hooks); plain PPPoE offload is fully
+supported.
 
-On **`nss-crypto`/`cfi` specifically**: their only meaningful consumer
-is NSS IPsec (ESP) offload, and IPsec/DTLS/TLS are marked unsupported
-for IPQ807x in the vendor support matrix anyway, so there is no working
-high-rate IPsec path to feed. The NSS crypto engine accelerates
-AES/3DES/SHA only — not ChaCha20-Poly1305, so it cannot offload
-WireGuard. And the Cortex-A53 cores expose the ARMv8 crypto extensions
-(`aes pmull sha1 sha2` in `/proc/cpuinfo`), so the CPU already does
-AES/SHA in hardware — for the router's own light TLS and modest crypto,
-inline CPU crypto beats the descriptor round-trip to an offload engine.
-Net: `nss-crypto`/`cfi` is worth revisiting only for a *working*,
-high-throughput IPsec deployment, which this platform/firmware does not
-currently provide.
+On `nss-crypto`/`cfi` specifically: their only meaningful consumer is NSS IPsec
+(ESP) offload, and IPsec/DTLS/TLS are marked unsupported for IPQ807x in the
+vendor support matrix anyway, so there is no working high-rate IPsec path to
+feed. The NSS crypto engine accelerates AES/3DES/SHA only — not
+ChaCha20-Poly1305, so it cannot offload WireGuard. And the Cortex-A53 cores
+expose the ARMv8 crypto extensions, so the CPU already does AES/SHA in hardware;
+for the router's own light TLS, inline CPU crypto beats the descriptor
+round-trip to an offload engine. Net: `nss-crypto`/`cfi` is worth revisiting
+only for a working, high-throughput IPsec deployment, which this
+platform/firmware does not provide.
 
 ### ECN marking from the firmware CoDel
 
-The 12.5 firmware does not ECN-mark (verified at the firmware level;
-see [[SQM and Shaping]]). Not fixable host-side.
+The 12.5 firmware does not ECN-mark (verified at the firmware level; see
+[[SQM and Shaping]]). Not fixable host-side.
 
 ## Known cosmetic issues
 
-- `rmmod qca-nss-drv` triggers a stock-driver `regulator_put`
-  refcount WARN in devres teardown. Harmless; latent upstream bug
-  (the vendor stack never rmmods in production).
-- Under bursty load the MEDIUM profile logs occasional N2H
-  payload-allocation failures (hundreds per tens of millions of
-  packets); no measured throughput effect.
-- A single `WARN_ON` in `skb_try_coalesce` (`net/core/skbuff.c`) can
-  fire once from the NSS RX delivery path
-  (`nss_core_handle_napi_queue` → GRO), most likely a `pp_recycle`
-  flag mismatch between firmware-delivered skbs and the host coalesce
-  path. `WARN_ON_ONCE`, non-fatal, no observed effect on forwarding;
-  noted for the driver's skb handling and tracked for upstream.
+- `rmmod qca-nss-drv` triggers a stock-driver `regulator_put` refcount WARN in
+  devres teardown. Harmless; a latent upstream bug (the vendor stack never
+  rmmods in production).
+- Under bursty load the MEDIUM profile logs occasional N2H payload-allocation
+  failures (hundreds per tens of millions of packets); no measured throughput
+  effect.
+- A single `WARN_ON` in `skb_try_coalesce` can fire once from the NSS RX
+  delivery path (`nss_core_handle_napi_queue` → GRO), most likely a `pp_recycle`
+  flag mismatch between firmware-delivered skbs and the host coalesce path.
+  `WARN_ON_ONCE`, non-fatal, no observed effect on forwarding.
 
 ## Findings relevant to upstream (PR #22381)
 
-Three `qca_edma` shared-block bugs found during this work are relevant
-even without NSS and are tracked for PR #22381 review; see
-[[Architecture]] "Fact 2" for the full root cause and fixes:
+Three `qca_edma` shared-block bugs found during this work are relevant even
+without NSS and are tracked for PR #22381 review (full root cause in
+[[Architecture]]):
 
-1. **`qca_edma` misc-interrupt handling can storm** — mask left at
-   `0x1ff` with a handler that never acks or masks.
-2. **`edma_irq_disable_all()` overruns the TX interrupt register
-   space** on IPQ807x (wrote into RXFILL registers).
-3. **`edma_hw_stop()` clears global state too broadly** (`PORT_CTRL`,
-   all rings); now host-rings-only.
+1. **Misc-interrupt handling can storm** — mask left at `0x1ff` with a handler
+   that never acks or masks.
+2. **`edma_irq_disable_all()` overruns the TX interrupt register space** on
+   IPQ807x (wrote into RXFILL registers).
+3. **`edma_hw_stop()` clears global state too broadly** (`PORT_CTRL`, all
+   rings); now host-rings-only.
 
 ## Roadmap
 
-- **Final-spec release image** for the validated device class
-  (hardened toolchain, LuCI, the SQM stack preconfigured) and a
-  re-run of the full gate suite on it.
-- **Wi-Fi patch-set reduction**: drop the audited obsolete/no-op
-  patches and the mesh chain; submit the generic ath11k fixes to
-  openwrt:main / linux-wireless.
-- **A/B benchmark vs the vendor-driver stack** (same device, qosmio
-  tree image) for throughput, SQM grades and Wi-Fi performance.
-- **Upstreaming**: feed the three `qca_edma` findings above into
-  PR #22381 review; long-term, the glue module could become a
-  proper in-tree consumer of a stable redirect API.
-- **More boards**: the DT and drivers cover the whole IPQ807x
-  family; per-board validation reports are the missing piece.
-- **Offload coverage vs the vendor NSS support matrix**: this build
-  offloads NATed IPv4, routed IPv6, PPPoE(-over-VLAN), 802.1Q VLAN
-  flows, DSCP/mark classification, IGS ingress shaping, hardware
-  bridging of wired LAN ports, and both Wi-Fi radios. The vendor
-  extras not carried — routed multicast (above), VLAN-over-bridge /
-  bonding / OVS bridge members (above), plus the tunnel/VPN managers
-  (GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec) — each sit behind
-  their own kernel hooks/managers and are add-on items gated on a real
-  need and a validation pass, not missing core function.
+- **Final release image** for the validated device class (hardened toolchain,
+  LuCI, the SQM stack preconfigured) with a full validation pass on it.
+- **Wi-Fi patch-set reduction**: drop the audited obsolete/no-op patches and the
+  mesh chain; submit the generic ath11k fixes upstream.
+- **A/B benchmark vs the vendor-driver stack** (same device, qosmio tree image)
+  for throughput, SQM grades and Wi-Fi performance.
+- **Upstreaming**: feed the three `qca_edma` findings into PR #22381 review;
+  long-term, the glue could become a proper in-tree consumer of a stable
+  redirect API.
+- **More boards**: the DT and drivers cover the whole IPQ807x family; per-board
+  validation reports are the missing piece.
+
+This build offloads NATed IPv4, routed IPv6, PPPoE(-over-VLAN), 802.1Q VLAN
+flows, DSCP/mark classification, IGS ingress shaping, hardware bridging of wired
+LAN ports, same-subnet multicast, and both Wi-Fi radios. The vendor extras not
+carried — routed multicast, VLAN-over-bridge / bonding / OVS bridge members, and
+the tunnel/VPN managers (GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec) — each
+sit behind their own kernel hooks or managers and are add-on items gated on a
+real need and a validation pass, not missing core function.
