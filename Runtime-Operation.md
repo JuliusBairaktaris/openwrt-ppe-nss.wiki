@@ -37,8 +37,11 @@ is the universal recovery path.
 
 ## Bring-up
 
-In production this is done by `/usr/sbin/nss-up` (run from `rc.local`); the
+In production this is done by `/usr/sbin/nss-up` (run at boot by the `nss`
+procd service; opt out with `uci set nss.general.enabled='0'`); the
 steps below are what it does, in order. Order matters — deviations cost RX.
+Once up, `nss-status` (or LuCI **Status → NSS Offload**) reports plane health:
+firmware heartbeat, attached ports, ECM acceleration counts, shaper state.
 
 ```sh
 # 1. Glue first. It is also a dependency of qca-nss-drv (so it may already be
