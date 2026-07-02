@@ -20,7 +20,8 @@ firmware level.
   `nssmirred` action.
 - **`sqm-scripts-nss`** (feed): ships one queue-setup script, **`nss-edma.qos`**
   — flat `nsstbl` (rate) → `nssfq_codel` (AQM), egress on the WAN device,
-  ingress via `act_nssmirred` into an ifb.
+  ingress via `act_nssmirred` into an ifb, and optional per-LAN-port upload
+  IGS trees (`option igs_upload`, see below).
 
 ## Hard rules
 
@@ -48,8 +49,73 @@ firmware level.
   9984 + 1736) the script caps the auto queue limit at 2048 packets.
 - **Flow-hash quality degrades on encapsulated WANs.** `nssfq_codel` flow
   dissection over PPPoE/VLAN encapsulation shows a ~27 % new-flow ratio versus
-  ~3 % on a plain ethernet port — per-flow fairness is weaker on a PPPoE WAN;
-  CoDel delay control is unaffected.
+  ~3 % on a plain ethernet port — on the WAN egress qdisc a sparse flow (a
+  latency probe) can share a bucket with bulk traffic. The upload IGS trees
+  below solve this by shaping upload before encapsulation.
+- **The firmware IGS engine classifies per connection.** The IGS node parses
+  frames itself (including through PPPoE/VLAN) and looks up the accelerated
+  connection entry, so an `act_nssmirred` redirect isolates flows even for
+  fully offloaded traffic. IGS sources must be NSS-registered netdevs of the
+  default data-plane type: physical ports work, Linux bridges are rejected by
+  the firmware (`EMSG`), and Wi-Fi vdevs are rejected by the host driver.
+- **Port bridge-membership changes must go through netifd.** Manually rewiring
+  a live port around its bridge (raw `ip`/`brctl` while netifd still owns it)
+  can leave stale firmware bridge/VSI state on the port datapath and wedge or
+  crash the firmware when an IGS redirect is attached to that port.
+
+## Upload flow isolation (per-port IGS)
+
+The WAN egress shaper operates on fully encapsulated frames, where the
+firmware's flow hash cannot reliably reach the inner 5-tuple. Instead of
+tuning around that, `nss-edma.qos` can shape upload where the frames are still
+plain Ethernet/IP — at LAN-port ingress:
+
+```
+config queue 'wan'
+        ...
+        option igs_upload 'lan1 lan2 lan3'
+```
+
+Each listed wired port gets an `act_nssmirred` redirect into a dedicated
+`ifb-<port>` carrying `nsstbl` + `nssfq_codel` at 93 % of the upload rate, so
+the IGS trees stay the effective bottleneck and the (isolation-blind) WAN
+egress queue runs empty. The egress shaper remains installed as the aggregate
+authority and covers sources without an IGS tree (Wi-Fi clients, unlisted
+ports).
+
+Measured on a 300/150 PPPoE line (295000/142500 SQM): upload saturation at
+~123 Mbit/s goodput adds **~0 ms** to a sparse probe (5.8 ms avg loaded vs
+6.0 ms idle; the egress-only path added +2.0 ms avg / +7.5 ms max), IPv4 and
+IPv6 alike, and bidirectional saturation stays at idle RTT.
+
+Constraints, by construction:
+
+- Wired ports only (Wi-Fi vdevs are not valid IGS sources); Wi-Fi upload rides
+  the tightly tuned egress codel instead.
+- `act_nssmirred` maps ports to IFBs strictly 1:1, so each port shapes
+  independently. Simultaneous upload saturation from several IGS'd ports can
+  exceed the line rate and queue at the egress shaper until the bursts subside.
+- Routed LAN-to-LAN traffic entering a listed port passes that port's IGS
+  shaper too; same-subnet bridged traffic is PPE-switched in hardware and
+  bypasses IGS entirely.
+
+## Wi-Fi paths
+
+With NSS Wi-Fi offload the host mac80211 queueing (AQL/fq_codel) is bypassed,
+so Wi-Fi queue behavior depends on where the bottleneck sits:
+
+- **Fast clients** (air capacity above the WAN shaper rate — e.g. a 2×2 HE160
+  station): the bottleneck queue stays at the WAN shapers, which are per-flow
+  isolated. Measured: 255 Mbit/s download goodput at 6 ms loaded RTT, upload
+  clean as well — effectively wired-equivalent.
+- **Slow clients** (air capacity below the WAN rate — 1×1/legacy/distant
+  stations): the queue shifts into the Wi-Fi firmware's per-station path,
+  which has no AQM; loaded RTT for that station can reach hundreds of ms.
+  An `nssfq_codel` attached to the VAP's NSS interface installs and passes
+  traffic but cannot manage this queue (it sits downstream of the shaper
+  node). This is an architectural property of the NSS Wi-Fi offload path,
+  shared by all NSS builds; other stations' latency is unaffected as long as
+  the WAN shapers hold.
 
 ## PPPoE-WAN integration
 
@@ -72,12 +138,18 @@ start at boot. Provision exactly one queue section for the WAN.
 
 ## Validated configuration and results
 
-AX3600 on a 300/150 PPPoE line, `sqm` rates 285000/142500 kbit, `nss-edma.qos`:
+AX3600 on a 300/150 PPPoE line, `sqm` rates 295000/142500 kbit, `nss-edma.qos`
+with `igs_upload 'lan1 lan2 lan3'`:
 
-- 258.6 Mbit/s goodput through the 285 Mbit ingress shaper.
-- RTT under full load 16 ms avg / 31 ms max versus 20/49 idle — zero
-  bufferbloat (re-validated with correctly-routed probes on IPv4 and IPv6).
-- CPU ~99.1 % idle during shaped saturation.
+- 270 Mbit/s download goodput through the 295 Mbit ingress shaper (goodput can
+  never read the nominal line rate through PPPoE+VLAN framing: 295 Mbit gross
+  ≈ 278 Mbit TCP goodput ceiling).
+- Loaded RTT equals idle RTT in all directions: download saturation
+  5.9 ms avg / 7.1 max, upload saturation 5.6/6.6, bidirectional 5.9/7.4,
+  versus 6.0/6.3 idle (sparse ICMP probe through the router; IPv6 probe
+  equally flat).
+- CPU ~99.9 % idle during shaped saturation, ECM acceleration active
+  throughout.
 - Shaper authority confirmed: `nsstbl` overlimits in the tens of thousands
   while host-side `fq_codel` saw single-digit drops — the firmware shaper is in
   charge, not the host.

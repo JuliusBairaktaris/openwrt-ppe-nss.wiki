@@ -135,8 +135,13 @@ without NSS and are tracked for PR #22381 review (full root cause in
   validation reports are the missing piece.
 
 This build offloads NATed IPv4, routed IPv6, PPPoE(-over-VLAN), 802.1Q VLAN
-flows, DSCP/mark classification, IGS ingress shaping, hardware bridging of wired
-LAN ports, same-subnet multicast, and both Wi-Fi radios. The vendor extras not
+flows, DSCP/mark classification, IGS ingress shaping (download and, per wired
+LAN port, upload — see [[SQM and Shaping]]), hardware bridging of wired
+LAN ports, same-subnet multicast, and both Wi-Fi radios. One shaping
+limitation is architectural to the NSS Wi-Fi offload path and shared by all
+NSS builds: a Wi-Fi station whose air throughput is below the WAN shaper rate
+queues in the Wi-Fi firmware's per-station path, which has no AQM — that
+station sees high loaded latency while everything else stays isolated. The vendor extras not
 carried — routed multicast, VLAN-over-bridge / bonding / OVS bridge members, and
 the tunnel/VPN managers (GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec) — each
 sit behind their own kernel hooks or managers and are add-on items gated on a
