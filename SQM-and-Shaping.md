@@ -138,6 +138,20 @@ IPv4 and IPv6 alike — and **`luci-app-nssqos`** edits the same rules under
 *Network → QoS Marking (NSS)*. Per-rule nft counters make hits visible;
 `nss-status` reports per-lane packet counts and the active rule count.
 
+The global section also offers qosmate-style **DSCP washing**:
+`wash_ingress` resets untrusted inbound DSCP to CS0 (marking rules still
+re-mark what they match), `wash_egress` sends everything to the ISP as CS0 —
+fast-lane steering is unaffected by the egress wash because it rides the
+internal priority mark, not the wire DSCP (the firmware remarks accelerated
+packets to the post-wash value). Not everything from the software-shaper
+world ports over, though: per-connection packet-rate heuristics (qosmate's
+UDP downgrade / TCP upgrade) are architecturally impossible here — once a
+flow is accelerated, netfilter never sees another packet of it, so nothing
+host-side can meter it. Conversely, qosmate's ct-mark/ctinfo DSCP-restore
+machinery is unnecessary on this stack: the conntrack DSCP-remark extension
+plus the firmware already re-mark and steer accelerated packets natively in
+both directions.
+
 Constraints, by construction:
 
 - The lane is strict-priority with a small FIFO and no AQM. Mark sparse
