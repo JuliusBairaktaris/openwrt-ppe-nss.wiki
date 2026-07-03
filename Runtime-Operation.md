@@ -13,10 +13,13 @@ until reboot. So, in this stack:
 
 - No NSS kernel module is autoloaded — `AUTOLOAD` is stripped from every
   package.
-- No init script starts the stack at boot. (`qca-nss-drv`'s init script only
-  sets IRQ affinity/RPS when invoked; it does not load the module.) The ECM
-  init script and the SQM scripts refuse to load their modules unless
-  `qca_nss_drv` is already loaded.
+- Arming is not in the boot critical path. The device finishes booting on the
+  plain host stack (EDMA networking up, firmware not running); only then does the
+  `nss` service (START=99) run `nss-up` to arm the plane, so a boot is survivable
+  even if arming fails. Opt out of auto-arming durably with
+  `uci set nss.general.enabled='0'`. (`qca-nss-drv`'s own init script only sets
+  IRQ affinity/RPS; the ECM and SQM scripts refuse to load their modules unless
+  `qca_nss_drv` is already loaded.)
 - With ath11k NSS offload built in, `qca-nss-drv` **is** loaded at every boot
   (ath11k.ko and mac80211.ko carry hard symbol references). Its platform probe
   returns `-EPROBE_DEFER` until the glue is armed (`nss_dp_probe_gate()`), so
@@ -32,8 +35,10 @@ which the firmware does not touch). Modern OpenWrt enables init scripts by their
 `START` line, so do not rely on tricks like an extra space in the shebang — the
 ECM init here has no boot start at all.
 
-A plain **reboot always returns the device to the stock host-only stack**. That
-is the universal recovery path.
+Every boot comes up on the stock host-only stack before the `nss` service arms
+NSS, so a **reboot is always a safe way back to a working router**; disable the
+service (`uci set nss.general.enabled='0'`) to stay there durably. That is the
+universal recovery path.
 
 ## Bring-up
 
@@ -173,7 +178,8 @@ sysctl -w dev.nss.project.wt_stats=1
 
 enables per-worker-thread firmware statistics under
 `/sys/kernel/debug/qca-nss-drv/stats/project/` — finer-grained than the
-per-core `cpu_load_ubi` averages when chasing an unevenly loaded core.
+`cpu_load_ubi` average (which only reports Core 0) when chasing an unevenly
+loaded core.
 
 ### edma-dump
 

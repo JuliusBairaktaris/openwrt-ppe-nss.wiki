@@ -23,21 +23,25 @@ and inserts one glue module, **`kmod-qca-ppe-nss`**, that presents the nss-dp
 API to `qca-nss-drv`. The vendor driver loads unmodified apart from
 packaging-level patches.
 
-```
-            ┌────────────────────┐      ┌──────────────────┐
-            │     qca-nss-drv    │◄────►│  NSS cores (fw)  │
-            │  (vendor, feed)    │ h2n/ │  UBI32 @0x39/38M │
-            └───────┬────────────┘ n2h  └────────┬─────────┘
-              nss-dp API (6 fns)                 │ owns PPE queue
-            ┌───────┴────────────┐               │ delivery + its
-            │   kmod-qca-ppe-nss │               │ own EDMA rings
-            │   (glue, this repo)│               ▼
-            └──┬──────────────┬──┘      ┌──────────────────┐
-       TX redirect      VSI getters     │  PPE @0x3a000000 │
-            ┌──▼─────┐  ┌─────▼────┐    │  EDMA @0x3ab00000│
-            │qca_edma│  │ qca_ppe  │───►│  (shared block)  │
-            │  (upstream PR #22381)│    └──────────────────┘
-            └────────┴────────────┘
+```mermaid
+flowchart TB
+    drv["qca-nss-drv<br/>(vendor, feed)"]
+    fw["NSS cores (fw)<br/>UBI32 @0x39/38M"]
+    glue["kmod-qca-ppe-nss<br/>(glue, this repo)"]
+    subgraph UP["upstream — PR #22381"]
+      direction LR
+      edma["qca_edma"]
+      ppe["qca_ppe"]
+    end
+    hw["PPE @0x3a000000<br/>EDMA @0x3ab00000<br/>(shared block)"]
+
+    drv <-->|"h2n / n2h"| fw
+    drv -->|"nss-dp API (6 fns)"| glue
+    glue -->|"TX redirect"| edma
+    glue -->|"VSI getters"| ppe
+    edma --> hw
+    ppe --> hw
+    fw -->|"owns PPE queue delivery<br/>+ its own EDMA rings"| hw
 ```
 
 ## The nss-dp surface is six functions

@@ -104,9 +104,11 @@ Constraints, by construction:
 Both SQM trees carry a strict-priority band ahead of the default codel
 (on by default; `option fastlane '0'` in the sqm section disables it):
 
-```
-nsstbl (1:) ── nssprio (2:) ──┬── 2:1  nsspfifo 100:    fast lane (64p FIFO)
-                              └── 2:2  nssfq_codel 10:  default (set_default)
+```mermaid
+flowchart LR
+    tbl["nsstbl (1:)"] --> prio["nssprio (2:)"]
+    prio -->|"2:1"| fast["nsspfifo 100:<br/>fast lane (64p FIFO)"]
+    prio -->|"2:2"| def["nssfq_codel 10:<br/>default (set_default)"]
 ```
 
 A flow enters the lane per direction when the firewall marks its packets with

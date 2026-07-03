@@ -24,7 +24,7 @@ these pages are from measurement on hardware.
 
 ## Measured results
 
-AX3600, `NSS.FW.12.5-210-HK.R`, kernel 6.12:
+AX3600, `NSS.FW.12.5-210-HK.R`, kernel 6.18:
 
 | Workload | Host path | NSS offloaded |
 |---|---|---|

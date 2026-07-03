@@ -61,8 +61,8 @@ first and rejected on evidence:
 | `nss-firmware` | qosmio/qca-sdk-nss-fw | 12.5 Release 210 | Newest published firmware; 14.0 dropped Hawkeye firmware, so 12.5-210 stays. |
 
 A full per-package staleness audit and the executed QSDK-14.0.r8 migration
-record live in `docs/pin-audit.md` and `docs/qsdk14-migration-assessment.md` in
-the openwrt tree.
+record back these pins (`docs/pin-audit.md`,
+`docs/qsdk14-migration-assessment.md` in the project's development tree).
 
 When bumping a pin: check the release tips on CodeLinaro
 (`git ls-remote <repo> 'NHSS.QSDK.14.*'`), re-verify the firmware situation, and

@@ -73,31 +73,25 @@ NSS on its own is inert silicon. Making it useful needs software on the host to
 
 ## The software pieces
 
-```
-   Linux conntrack / bridge / routing
-                │  (watches flows)
-                ▼
-   ┌─────────────────────────┐   "accelerate this flow:
-   │  ECM (connection mgr)    │    src/dst, NAT, port, VLAN"
-   │  host kernel modules     │ ───────────────┐
-   └─────────────────────────┘                 │
-                                                ▼
-   ┌─────────────────────────┐      ┌────────────────────────┐
-   │  qca-nss-drv             │◄────►│  NSS firmware (UBI32)  │
-   │  host↔firmware messaging │ h2n  │  drives the PPE + EDMA │
-   └─────────────────────────┘ n2h  └───────────┬────────────┘
-                                                 ▼
-                                      ┌────────────────────────┐
-                                      │  PPE + EDMA hardware   │
-                                      │  forwards the packets  │
-                                      └────────────────────────┘
+```mermaid
+flowchart TB
+    ct["Linux conntrack / bridge / routing"]
+    ecm["ECM (connection mgr)<br/>host kernel modules"]
+    drv["qca-nss-drv<br/>host↔firmware messaging"]
+    fw["NSS firmware (UBI32)<br/>drives the PPE + EDMA"]
+    hw["PPE + EDMA hardware<br/>forwards the packets"]
+
+    ct -->|"watches flows"| ecm
+    ecm -->|"accelerate this flow:<br/>src/dst, NAT, port, VLAN"| fw
+    drv <-->|"h2n / n2h"| fw
+    fw --> hw
 ```
 
 - **`qca-nss-drv`** — the Linux driver for the NSS cores. It boots the
   firmware, sets up the host↔firmware message rings (h2n = host-to-NSS, n2h =
   NSS-to-host), and exposes an API the rest of the stack uses. It does not
   itself decide what to offload.
-- **ECM (Enhanceable Connection Manager)** — the brain of the offload. ECM
+- **ECM (Enhanced Connection Manager)** — the brain of the offload. ECM
   hooks into Linux conntrack, the bridge, and the routing path. When it sees an
   established connection that can be accelerated, it builds a hardware rule
   (addresses, NAT translation, output interface, VLAN tag, DSCP) and sends it
@@ -132,15 +126,18 @@ NSS on its own is inert silicon. Making it useful needs software on the host to
 
 ## Why "offload" is opt-in here, and what reboot does
 
-On this project the router **boots as plain OpenWrt**: the firmware is not
-running and the CPU forwards everything, exactly like stock. The NSS data plane
-is brought up explicitly at runtime (a script, `nss-up`; see
-[[Runtime Operation]]). Once it is up, established flows ride the hardware.
+On this project the router **boots as plain OpenWrt**: at the moment the network
+comes up the firmware is not running and the CPU forwards everything, exactly
+like stock. The NSS data plane is armed a moment later by the `nss` service,
+which runs the `nss-up` script at the end of boot (see [[Runtime Operation]]);
+once it is up, established flows ride the hardware. No NSS kernel module ever
+autoloads, and arming is never in the boot critical path.
 
-A **reboot always returns to the plain host stack**. That is deliberate and is
-the universal recovery path: if anything about the offload misbehaves, power-
-cycling the device produces a clean, fully-working stock router. Nothing
-NSS-related starts at boot.
+Because every boot comes up on the plain host stack *before* NSS is armed, a
+**reboot is always a safe way back to a clean, fully-working stock router** —
+the universal recovery path if anything about the offload misbehaves. To keep
+the device on the host stack for good, disable auto-arming with
+`uci set nss.general.enabled='0'`.
 
 ## How this stack differs from "normal" NSS builds
 

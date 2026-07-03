@@ -2,7 +2,7 @@
 
 ## Target
 
-`qualcommax/ipq807x` on kernel 6.12. The integration is SoC-family-wide:
+`qualcommax/ipq807x` on kernel 6.18. The integration is SoC-family-wide:
 everything rides on the upstream `qca_edma`/`qca_ppe` drivers from PR #22381,
 which cover the whole subtarget.
 
