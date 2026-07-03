@@ -140,6 +140,109 @@ path).
 | `/sys/kernel/debug/qca-nss-drv/stats/wifili` | `tx_sent_count`/`rx_deliverd` climb with Wi-Fi traffic |
 | `dmesg` at drv load | firmware version banner (e.g. `NSS.FW.12.5-210-HK.R`) |
 
+## Diagnostics
+
+Deeper tools for when the health checks are not enough. Everything here is
+shipped in the image and inert until invoked.
+
+### nss-status
+
+`nss-status` is the one-shot health report: plane state, firmware version and
+heartbeat, per-port glue counters, ECM acceleration counts, module presence,
+shaper state. `-j` emits JSON (what the LuCI **Status → NSS Offload** page
+renders). `-d` appends a diagnostics snapshot: the firmware EDMA
+error/pressure counters, the full N2H statistics, ECM connection totals, and
+the recent NSS kernel messages — a good single artifact to attach to a bug
+report.
+
+### Firmware-side EDMA health
+
+`/sys/kernel/debug/qca-nss-drv/stats/edma/err_stats` holds the firmware's view
+of the shared EDMA engine: descriptor/buffer allocation failures and
+flow-control trip counters, per ring. When throughput sags with no host-side
+errors, this is the first place to look.
+
+### Per-worker-thread firmware load
+
+```sh
+sysctl -w dev.nss.project.wt_stats=1
+```
+
+enables per-worker-thread firmware statistics under
+`/sys/kernel/debug/qca-nss-drv/stats/project/` — finer-grained than the
+per-core `cpu_load_ubi` averages when chasing an unevenly loaded core.
+
+### edma-dump
+
+`edma-dump` reads the EDMA engine's registers directly (busybox `devmem`):
+global configuration, the QID2RID queue→ring delivery table, the ring
+cross-maps, and per-ring control plus producer/consumer indices for all four
+ring types, labeled with which ring the host owns. This is how the
+host/firmware ring partition ([[Architecture]]) is inspected on live hardware.
+
+```sh
+edma-dump              # full dump
+edma-dump general      # global registers + QID2RID table
+edma-dump rxdesc 15    # one ring
+```
+
+### Packet mirroring (firmware path)
+
+The mirror client copies packets from a firmware interface into a host netdev,
+so firmware-path traffic — which tcpdump on the port never sees once flows are
+offloaded — becomes capturable:
+
+```sh
+modprobe qca-nss-mirror
+CFG=/proc/sys/dev/nss/mirror/config
+echo create > $CFG                                              # creates mirror.0
+echo "set_nexthop mirrordev=mirror.0 mirror_next_hop=eth_rx" > $CFG
+echo "ingress_pmc_enable devname=lan1 mirrordev=mirror.0" > $CFG
+echo "enable mirrordev=mirror.0" > $CFG
+tcpdump -i mirror.0
+# when done:
+echo "ingress_pmc_disable devname=lan1" > $CFG
+echo "disable mirrordev=mirror.0" > $CFG
+echo "destroy mirrordev=mirror.0" > $CFG
+```
+
+Order matters: `ingress_pmc_enable` is refused while the mirror device is
+enabled (the kernel log shows *mirror interface is in open state*) — arm the
+port redirect first, then `enable`.
+
+The full command set (`create`, `configure`, `enable`/`disable`,
+`set_nexthop`/`reset_nexthop`, `ingress_pmc_enable`/`ingress_pmc_disable`,
+`display`, `destroy`) is printed to the kernel log on an invalid write.
+
+**Warning:** `ingress_pmc_enable` redirects that port's firmware ingress into
+the mirror device. With the mirror's nexthop wrong or unset, the port's
+ingress traffic disappears until mirroring is disabled
+(`ingress_pmc_disable`) — or, failing that, a reboot. Always `set_nexthop`
+before enabling, and treat this as a lab tool, not something to leave running.
+
+### nssinfo
+
+`nssinfo` is a live top-style viewer of per-subsystem firmware statistics over
+the vendor netlink channel:
+
+```sh
+modprobe qca-nss-netlink
+nssinfo               # all subsystems
+nssinfo -c 0          # core 0 only (-c 1 for core 1)
+```
+
+### Firmware coredump (crash forensics)
+
+When the NSS firmware crashes, the driver directs the cores to dump their
+state to memory and then panics the host (`NSS FW coredump: bringing system
+down`), so the event is captured by the ramoops/pstore console log — that is
+the intended forensics path on a device without serial. The
+`dev.nss.general.coredump` sysctl tunes this: any value other than `0`/`1`
+makes a firmware crash dump *without* panicking the host (the NSS plane is
+still dead at that point — reboot). Triggering a dump manually by writing `1`
+requires a driver built with firmware debug support, which this build does not
+enable. Either way this is disruptive by design; expect a reboot afterwards.
+
 ## Remote-device safety checklist
 
 Distilled from operating a device with no serial console:

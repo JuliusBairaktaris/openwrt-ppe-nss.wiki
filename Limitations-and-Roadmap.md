@@ -55,6 +55,10 @@ bridge/ipmr hooks are kernel patch `0971`; qca-mcs is loaded runtime-opt-in by
   enable it in a fork, add `igmpproxy` (or `smcroute`) and a two-VIF topology;
   ECM then offloads each MFC entry. qosmio's default image behaves identically;
   this is operational setup, not a code gap.
+- **IGMPv3/MLDv2 report handling over a PPPoE WAN is not hardware-accelerated**
+  by the firmware: the join/leave signaling takes the CPU path. The multicast
+  streams themselves are accelerated as above; signaling is a trickle, so this
+  costs correctness nothing and throughput nearly nothing.
 
 ### Wi-Fi offload (ath11k) — integrated, with bounds
 
@@ -137,7 +141,9 @@ without NSS and are tracked for PR #22381 review (full root cause in
 This build offloads NATed IPv4, routed IPv6, PPPoE(-over-VLAN), 802.1Q VLAN
 flows, DSCP/mark classification, IGS ingress shaping (download and, per wired
 LAN port, upload — see [[SQM and Shaping]]), hardware bridging of wired
-LAN ports, same-subnet multicast, and both Wi-Fi radios. One shaping
+LAN ports, same-subnet multicast, and both Wi-Fi radios. macvlan offload is
+supported and self-assembling: select `kmod-macvlan` in a custom build; the
+ECM support and kernel hooks are already in the tree. One shaping
 limitation is architectural to the NSS Wi-Fi offload path and shared by all
 NSS builds: a Wi-Fi station whose air throughput is below the WAN shaper rate
 queues in the Wi-Fi firmware's per-station path, which has no AQM — that

@@ -47,8 +47,8 @@ leaks or stalls.
   module, and the VSI model.
 - **[[Firmware and Source Pins]]** — which firmware exists, which host sources
   pair with it, and the reasoning behind each pin.
-- **[[Runtime Operation]]** — the bring-up sequence, ECM, and the rules that
-  keep a remote device reachable.
+- **[[Runtime Operation]]** — the bring-up sequence, ECM, the diagnostics
+  toolbox, and the rules that keep a remote device reachable.
 - **[[SQM and Shaping]]** — the NSS qdiscs, `nss-edma.qos`, and the firmware
   shaping behaviors verified at the firmware level.
 - **[[Hardware Support]]** — device coverage, port/interface numbering, memory
