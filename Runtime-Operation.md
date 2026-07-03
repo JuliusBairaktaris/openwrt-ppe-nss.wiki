@@ -39,7 +39,10 @@ is the universal recovery path.
 
 In production this is done by `/usr/sbin/nss-up` (run at boot by the `nss`
 procd service; opt out with `uci set nss.general.enabled='0'`); the
-steps below are what it does, in order. Order matters — deviations cost RX.
+steps below are what it does, in order. `nss-up`, `nss-status`, the `nss`
+service and the QoS marking CLI/UI ship in the openwrt fork's `nss-tools` /
+`nssqos` / `luci-app-nss*` packages, so any build of the fork can select
+them (`nss-tools` pulls the complete NSS runtime package set). Order matters — deviations cost RX.
 Once up, `nss-status` (or LuCI **Status → NSS Offload**) reports plane health:
 firmware heartbeat, attached ports, ECM acceleration counts, shaper state.
 

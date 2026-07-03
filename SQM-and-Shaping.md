@@ -99,6 +99,56 @@ Constraints, by construction:
   shaper too; same-subnet bridged traffic is PPE-switched in hardware and
   bypasses IGS entirely.
 
+## DSCP fast lane and QoS marking
+
+Both SQM trees carry a strict-priority band ahead of the default codel
+(on by default; `option fastlane '0'` in the sqm section disables it):
+
+```
+nsstbl (1:) ── nssprio (2:) ──┬── 2:1  nsspfifo 100:    fast lane (64p FIFO)
+                              └── 2:2  nssfq_codel 10:  default (set_default)
+```
+
+A flow enters the lane per direction when the firewall marks its packets with
+both of (one nftables statement pair):
+
+```
+ip dscp set <class> meta priority set 100:0
+```
+
+The `dscp set` validates the conntrack DSCP-remark extension, which attaches
+ECM's DSCP classifier to the connection (any `ip dscp set` counts, including
+re-marking to the value the packet already carries). The priority classid is
+then carried into the acceleration rule — egress as the flow's `qos_tag`
+(the firmware steers by shaper-node match; note tc handles are hex, `100:` =
+`0x01000000`), ingress as the 16-bit IGS QoS tag via an `act_nssmirred`
+forward-chain hook. **Steering therefore works on fully accelerated flows**,
+verified at firmware level on 12.5-210: a marked accelerated download put
+237 k packets through the ingress fast lane while netfilter saw 4 slow-path
+packets; the egress lane took the ACK stream the same way. Under a saturating
+unmarked download, TCP connect times through the fast lane stayed within
+0.4 ms of idle (the default band, courtesy of fq_codel + IGS, was idle-flat
+too — the lane buys *guaranteed* priority, immune to codel-target excursions
+and to the degraded flow hash on encapsulated WAN egress).
+
+Nobody has to write nftables by hand: the **`nssqos`** package renders
+`/etc/config/nssqos` rules (name, proto, IPs, ports, DSCP class, fast-lane
+flag) into a standalone `inet nssqos` table — both directions of a connection,
+IPv4 and IPv6 alike — and **`luci-app-nssqos`** edits the same rules under
+*Network → QoS Marking (NSS)*. Per-rule nft counters make hits visible;
+`nss-status` reports per-lane packet counts and the active rule count.
+
+Constraints, by construction:
+
+- The lane is strict-priority with a small FIFO and no AQM. Mark sparse
+  traffic (games, calls, DNS) — a bulk flow marked into the lane starves the
+  default band and overruns the 64-packet FIFO.
+- Ingress steering covers accelerated packets; host-path ingress leftovers
+  bypass the IFB firmware tree entirely (they are never shaped — irrelevant in
+  practice since bulk flows accelerate).
+- The per-port upload IGS trees stay single-band: their per-flow isolation
+  already gives sparse flows idle-equal latency.
+
 ## Wi-Fi paths
 
 With NSS Wi-Fi offload the host mac80211 queueing (AQL/fq_codel) is bypassed,
