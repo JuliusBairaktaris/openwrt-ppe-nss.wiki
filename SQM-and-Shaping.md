@@ -136,7 +136,11 @@ Nobody has to write nftables by hand: the **`nssqos`** package renders
 flag) into a standalone `inet nssqos` table — both directions of a connection,
 IPv4 and IPv6 alike — and **`luci-app-nssqos`** edits the same rules under
 *Network → QoS Marking (NSS)*. Per-rule nft counters make hits visible;
-`nss-status` reports per-lane packet counts and the active rule count.
+`nss-status` reports per-lane packet counts and the active rule count, and
+*Status → NSS Connections* is a live per-flow table (rates, totals, DSCP
+class) that covers accelerated flows too — ECM syncs their counters back
+into conntrack, and marked connections carry their class in the ct mark
+(`dscp | 0x80`, qosmate-compatible).
 
 The global section also offers qosmate-style **DSCP washing**:
 `wash_ingress` resets untrusted inbound DSCP to CS0 (marking rules still
