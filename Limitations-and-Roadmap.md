@@ -65,8 +65,22 @@ bridge/ipmr hooks are kernel patch `0971`; qca-mcs is loaded runtime-opt-in by
 The wifili data path runs both radios (QCN5024 + QCN5054) on the NSS cores; see
 [[Architecture]] and [[Runtime Operation]]. Bounds:
 
-- **NSS mesh offload is not wired up** — it requires NSS firmware 11.4, and this
-  tree ships 12.5. Plain (host) mesh still works.
+- **NSS mesh offload requires the 11.4 firmware build option.** Mesh is a
+  firmware capability: 11.4.0.5 is the only line that supports mesh
+  interfaces, and every newer published firmware (11.5–12.5) rejects them at
+  the firmware level (12.5-210 reports no mesh capability and NACKs the
+  mesh-manager interface create even with the capability check bypassed, on
+  both memory profiles). Selecting `ATH11K_NSS_MESH_SUPPORT` hard-requires
+  `NSS_FIRMWARE_VERSION_11_4` and offloads mesh path/proxy-path forwarding
+  through the NSS Wi-Fi mesh manager. On the default 12.5 build, mesh
+  interfaces keep Wi-Fi on the host path (plain mesh still works, wired
+  offload stays active).
+- **SQM/AQM is unusable on the 11.4 firmware** — its shaper configuration
+  ABI differs from what the 12.5-line host stack programs: `nsstbl` builds a
+  large standing queue (idle RTT >100 ms), CoDel neither drops nor marks,
+  and qdisc statistics never synchronize. `nss-up` skips SQM on 11.4 and
+  `nss-status`/LuCI report it. Mesh builds trade SQM for mesh offload; the
+  default 12.5 build keeps SQM.
 - Changing `nss_offload` requires re-probing the radio (a platform
   unbind/bind); it is not a live toggle.
 - The carried Wi-Fi patch set was audited against pristine backports 6.18.26:

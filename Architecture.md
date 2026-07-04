@@ -246,5 +246,7 @@ own dynamic interfaces (a wifili SoC interface plus per-vif vdevs) with
   always available as the recovery path.
 - ECM accelerates routed Wi-Fi client flows through the wifili vdevs with no
   extra manager; same-LAN Wi-Fi↔wire traffic stays on the host bridge (Wi-Fi
-  bridge offload is deferred). NSS mesh offload is not wired up (it needs fw
-  11.4; this stack ships 12.5).
+  bridge offload is deferred). NSS mesh offload is available as a build
+  option on the 11.4 firmware line (`ATH11K_NSS_MESH_SUPPORT`, see
+  [[Limitations and Roadmap]]); on 12.5 firmware mesh interfaces keep Wi-Fi
+  on the host path.
