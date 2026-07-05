@@ -29,8 +29,8 @@ AX3600, `NSS.FW.12.5-210-HK.R`, kernel 6.18:
 | Workload | Host path | NSS offloaded |
 |---|---|---|
 | NAT + PPPoE routing @ ~310 Mbit/s | ~42 % of one core (softirq) | **99.7 % CPU idle** |
-| SQM shaping @ 285 Mbit ingress | CPU-bound | **258 Mbit goodput, ~99 % idle** |
-| RTT under shaped load | bufferbloat | **16 ms avg / 31 ms max (vs 20/49 idle)** |
+| SQM shaping @ 295 Mbit ingress | CPU-bound | **270 Mbit goodput, ~99.9 % idle** |
+| RTT under shaped load | bufferbloat | **5.9 ms avg / 7.1 ms max (vs 6.0/6.3 idle)** |
 | Wi-Fi data path | ath11k on the CPU | **wifili on the NSS cores** |
 
 ECM accelerates IPv4 NAT and IPv6 routing (including PPPoE-over-VLAN); wired
