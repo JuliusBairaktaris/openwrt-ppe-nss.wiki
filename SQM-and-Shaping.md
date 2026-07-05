@@ -4,12 +4,9 @@ NSS-accelerated traffic shaping: the kernel and iproute2 pieces, the
 `nss-edma.qos` SQM script, and the firmware shaping behaviors verified at the
 firmware level.
 
-> **Firmware pairing:** on the default 12.5 firmware use `nss-edma.qos`; on
-> the 11.4 firmware (the 802.11s mesh offload option) use
-> `option script 'nss-edma-114.qos'` — a thin wrapper selecting the 11.4
-> statistics format, with the same features and tuning. The scripts refuse
-> to run against the wrong firmware line, and `nss-up` skips SQM when the
-> selected script and firmware mispair.
+> **Firmware lines:** everything on this page applies to both the 12.5 and
+> the 11.4 (mesh offload) firmware with the same script — the statistics
+> wire format difference is handled by the NSS qdisc module at build time.
 
 ## Components
 

@@ -25,8 +25,8 @@ The same firmware tarball also carries **`NSS.HK.11.4.0.5-6-R`**, selectable
 with `NSS_FIRMWARE_VERSION_11_4`. It is the last firmware line with 802.11s
 mesh support (`ATH11K_NSS_MESH_SUPPORT` requires it; CodeLinaro's QSDK feed
 pins confirm 11.4.0.5 release 6 as the terminal 11.x build) and the trade-off
-is that SQM needs the paired `nss-edma-114.qos` script (the statistics wire
-format differs) — see [[Limitations and Roadmap]] and [[SQM and Shaping]].
+SQM works there with the same script (the qdisc module selects the 11.4
+statistics format at build time) — see [[Limitations and Roadmap]].
 
 ## The host-source landscape (CodeLinaro)
 
