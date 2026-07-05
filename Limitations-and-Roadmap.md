@@ -75,12 +75,15 @@ The wifili data path runs both radios (QCN5024 + QCN5054) on the NSS cores; see
   through the NSS Wi-Fi mesh manager. On the default 12.5 build, mesh
   interfaces keep Wi-Fi on the host path (plain mesh still works, wired
   offload stays active).
-- **SQM/AQM is unusable on the 11.4 firmware** — its shaper configuration
-  ABI differs from what the 12.5-line host stack programs: `nsstbl` builds a
-  large standing queue (idle RTT >100 ms), CoDel neither drops nor marks,
-  and qdisc statistics never synchronize. `nss-up` skips SQM on 11.4 and
-  `nss-status`/LuCI report it. Mesh builds trade SQM for mesh offload; the
-  default 12.5 build keeps SQM.
+- **SQM on the 11.4 firmware needs the paired script.** The two firmware
+  lines share the shaper configuration ABI but differ in the statistics
+  wire format (per-node polling on 11.4 vs sync-many on 12.5): 11.4 images
+  build the NSS qdisc module for the 11.4 format and pair it with
+  `option script 'nss-edma-114.qos'`. Feature parity with the 12.5 script
+  is verified live on 11.4.0.5-6: shaper authority, fq_codel drops, live
+  qdisc statistics, per-port upload IGS and the DSCP fast lane all work
+  alongside mesh offload. With the stock 12.5 script selected, `nss-up`
+  skips SQM and `nss-status`/LuCI say why.
 - Changing `nss_offload` requires re-probing the radio (a platform
   unbind/bind); it is not a live toggle.
 - The carried Wi-Fi patch set was audited against pristine backports 6.18.26:
