@@ -141,7 +141,25 @@ Nobody has to write nftables by hand: the **`nssqos`** package renders
 `/etc/config/nssqos` rules (name, proto, IPs, ports, DSCP class, fast-lane
 flag) into a standalone `inet nssqos` table — both directions of a connection,
 IPv4 and IPv6 alike — and **`luci-app-nssqos`** edits the same rules under
-*Network → QoS Marking (NSS)*. Per-rule nft counters make hits visible;
+*Network → QoS Marking (NSS)*.
+
+Rules can also match destinations **by DNS name** (`list domain`): a
+resolver instance re-resolves every name on a timer (default 300 s,
+`nssqos.global.resolve_interval`) and atomically swaps the addresses into
+per-rule nft sets, so the rule follows the service's address changes with
+no reload. Because the router resolves the names itself, this works no
+matter which DNS server the clients use — including setups where LAN DNS
+is hijacked to a Pi-hole/AdGuard with encrypted upstreams. It is the
+practical way to mark a video CDN: per-stream edge hosts
+(`edge-NNN.<region>.example-cdn.net`) rotate constantly, but anycast-
+fronted zones serve every edge host from the zone's shared front-end
+addresses, so a single apex entry covers them all. A name that temporarily
+stops resolving keeps its last-known addresses rather than dropping
+coverage. Marking on flows whose set entry arrives mid-connection still
+takes effect — the firmware re-reads the header contract on accelerated
+flows (verified live: a domain-matched saturating download at 263 Mbit/s
+was delivered end-to-end with its DSCP class while the host slow path saw
+58 of 573 k packets). Per-rule nft counters make hits visible;
 `nss-status` reports per-lane packet counts and the active rule count, and
 *Status → NSS Connections* is a live per-flow table (rates, totals, DSCP
 class) that covers accelerated flows too — ECM syncs their counters back
