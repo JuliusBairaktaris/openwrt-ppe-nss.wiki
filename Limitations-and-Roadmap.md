@@ -25,6 +25,18 @@ none affects a plain LAN bridge:
 Wi-Fi bridge members are forwarded by the host until Wi-Fi offload makes them
 NSS interfaces; with offload up they attach on the next bridge join.
 
+### Inter-VLAN routing on VLAN-filtering bridges
+
+Routed traffic between the VLANs of a bridge-vlan-configured bridge (the usual
+LAN/DMZ/IoT segmentation) is offloaded. The acceleration rule carries each
+side's VLAN exactly as it appears on the wire of the bridge port: tagged for
+tagged members, no tag for untagged/pvid members. A membership the rule cannot
+express (a port that is pvid but not untagged for a VLAN, or the reverse)
+keeps that flow on the host path instead of guessing. Fixed 2026-07-06 —
+earlier builds programmed the VLAN tag unconditionally, which black-holed
+routed flows into untagged/pvid VLAN members a few seconds after acceleration
+engaged (the firmware validates the ingress VLAN of accelerated flows).
+
 ### Inter-subnet routing on one bridge — offloaded (in-tree, no config)
 
 A common setup aliases two IP subnets on a single `br-lan` (e.g.
