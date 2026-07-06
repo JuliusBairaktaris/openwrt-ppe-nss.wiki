@@ -3,7 +3,8 @@
 Which NSS firmware exists for IPQ807x, which host sources pair with it, and the
 reasoning behind every pin in the
 [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) feed. The
-"newest" claims were verified in 2026-06; re-verify before bumping anything.
+"newest" claims were verified against the maintained branches; re-verify
+before bumping anything.
 
 ## The firmware landscape
 
@@ -61,10 +62,10 @@ first and rejected on evidence:
 
 | Package | Repo | Pin | Rationale |
 |---|---|---|---|
-| `qca-nss-drv` | clo/qsdk/oss/lklm/nss-drv | `d7ef98b1d3d3` (2026-04-10) | Tip of `NHSS.QSDK.14.0.r8`. `exports/` ABI to the EDMA glue unchanged by the migration. |
-| `qca-nss-ecm` | clo/qsdk/oss/lklm/qca-nss-ecm | `b6af8ffbd52b` (2026-06-24) | Tip of `NHSS.QSDK.14.0.r8`; most recent ECM in existence, NSS front end fully retained. |
-| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` (2024-09-11) | No 14.0 (or `win.nss.1.1`) clients branch exists; this `NHSS.QSDK.12.5.5` commit is the newest on any maintained branch. |
-| `qca-mcs` | clo/qsdk/oss/lklm/qca-mcs | `063a4679ed22` (2026-04-29) | Tip of `NHSS.QSDK.14.0.r8`. IGMP/MLD snooping; the `mc_api` ABI to ECM is unchanged from the 12.5 line. |
+| `qca-nss-drv` | clo/qsdk/oss/lklm/nss-drv | `d7ef98b1d3d3` | Tip of `NHSS.QSDK.14.0.r8`. `exports/` ABI to the EDMA glue unchanged by the migration. |
+| `qca-nss-ecm` | clo/qsdk/oss/lklm/qca-nss-ecm | `b6af8ffbd52b` | Tip of `NHSS.QSDK.14.0.r8`; most recent ECM in existence, NSS front end fully retained. |
+| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` | No 14.0 (or `win.nss.1.1`) clients branch exists; this `NHSS.QSDK.12.5.5` commit is the newest on any maintained branch. |
+| `qca-mcs` | clo/qsdk/oss/lklm/qca-mcs | `063a4679ed22` | Tip of `NHSS.QSDK.14.0.r8`. IGMP/MLD snooping; the `mc_api` ABI to ECM is unchanged from the 12.5 line. |
 | `nss-firmware` | qosmio/qca-sdk-nss-fw | 12.5 Release 210 | Newest published firmware; 14.0 dropped Hawkeye firmware, so 12.5-210 stays. |
 
 A full per-package staleness audit and the executed QSDK-14.0.r8 migration

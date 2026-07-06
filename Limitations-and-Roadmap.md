@@ -32,8 +32,8 @@ LAN/DMZ/IoT segmentation) is offloaded. The acceleration rule carries each
 side's VLAN exactly as it appears on the wire of the bridge port: tagged for
 tagged members, no tag for untagged/pvid members. A membership the rule cannot
 express (a port that is pvid but not untagged for a VLAN, or the reverse)
-keeps that flow on the host path instead of guessing. Fixed 2026-07-06 —
-earlier builds programmed the VLAN tag unconditionally, which black-holed
+keeps that flow on the host path instead of guessing. Earlier builds
+programmed the VLAN tag unconditionally, which black-holed
 routed flows into untagged/pvid VLAN members a few seconds after acceleration
 engaged (the firmware validates the ingress VLAN of accelerated flows).
 
