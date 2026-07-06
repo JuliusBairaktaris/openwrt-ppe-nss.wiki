@@ -20,6 +20,10 @@ until reboot. So, in this stack:
   `uci set nss.general.enabled='0'`. (`qca-nss-drv`'s own init script only sets
   IRQ affinity/RPS; the ECM and SQM scripts refuse to load their modules unless
   `qca_nss_drv` is already loaded.)
+- Because the NSS probe is deferred, the boot-time `qca-nss-drv` service runs
+  before the NSS interrupts and `dev.nss` sysctls exist and configures
+  nothing — `nss-up` re-runs it once the firmware is armed. See *CPU
+  spreading* below.
 - With ath11k NSS offload built in, `qca-nss-drv` **is** loaded at every boot
   (ath11k.ko and mac80211.ko carry hard symbol references). Its platform probe
   returns `-EPROBE_DEFER` until the glue is armed (`nss_dp_probe_gate()`), so
@@ -92,6 +96,32 @@ echo f > /proc/net/nf_conntrack
 /etc/init.d/sqm restart
 ```
 
+## CPU spreading
+
+Firmware-to-host processing is spread across all four cores; without this,
+every packet the firmware hands the host serializes on core 0:
+
+- The `qca-nss-drv` service pins the four per-core N2H queue interrupts to
+  their cores and enables firmware RPS (`dev.nss.rps.enable=1`), which hashes
+  flows across the queues. `nss-up` re-runs the service after arming because
+  at boot it fires before the deferred probe has created the interrupts.
+- Firmware RPS still lands host-terminated flows on queue 0 (core 0), so
+  bring-up also sets Linux RPS (`rps_cpus=e`) on the delivery netdevs
+  (`br-lan`, the VAPs) to fan the receive softirq work out to cores 1-3.
+  VAP recreation (wifi reload, channel change) silently resets the mask; a
+  net hotplug script re-applies it, and bring-up runs a final pass after SQM
+  since the boot-time bridge/hostapd churn can also reset it.
+- The firmware's N2H delivery queue defaults to 256 packets, which drops
+  line-rate bursts aimed at the router itself (visible as
+  `n2h_rx_queue[0]_drops`); the pbuf service raises it to 2048, the maximum
+  the firmware accepts.
+
+Interface netdevs are allocated with one transmit queue per CPU on NSS
+builds: the offload data path bypasses the mac80211 TXQs, so with mac80211's
+single default queue all concurrent senders serialize on one transmit-queue
+lock (~1 Gbit/s ceiling for locally sourced Wi-Fi transmit). The kernel
+flow-hashes traffic across the queues, preserving per-flow ordering.
+
 ## ath11k Wi-Fi offload
 
 Images built with `CONFIG_ATH11K_NSS_SUPPORT` boot with **host-mode Wi-Fi**
@@ -162,6 +192,16 @@ renders). `-d` appends a diagnostics snapshot: the firmware EDMA
 error/pressure counters, the full N2H statistics, ECM connection totals, and
 the recent NSS kernel messages — a good single artifact to attach to a bug
 report.
+
+### Per-station firmware Wi-Fi counters
+
+With NSS offload the hostapd/mac80211 station statistics only see exception
+traffic; the firmware's own per-peer counters are exposed at
+`/sys/kernel/debug/ieee80211/phy*/netdev:*/stations/<mac>/nss_stats`:
+packet/byte totals, A-MSDU vs unaggregated counts in both directions, OFDMA,
+the retry block (including per-MPDU retry counters on the 12.5 firmware),
+intra-BSS forwarding and rx MIC/decrypt errors. Aggregation ratio and MPDU
+retry rate are the first things to read when a station underperforms.
 
 ### Firmware-side EDMA health
 

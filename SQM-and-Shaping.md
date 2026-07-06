@@ -228,6 +228,12 @@ must also be a real per-WAN `queue` section *with download/upload rates* — a
 rate-less section attaches qdiscs that shape nothing and adds a spurious second
 start at boot. Provision exactly one queue section for the WAN.
 
+Shipped images provision that section as a **disabled template**: a shaper is
+only correct at roughly 90-95 % of the rate the line actually delivers, so
+there is no safe universal default. Set `download`/`upload` to your measured
+rates and `enabled='1'` (or configure it in LuCI → Network → SQM); bring-up
+starts SQM automatically from then on.
+
 ## Validated configuration and results
 
 AX3600 on a 300/150 PPPoE line, `sqm` rates 295000/142500 kbit, `nss-edma.qos`
