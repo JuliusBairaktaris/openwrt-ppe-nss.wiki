@@ -13,8 +13,8 @@ the GMAC netdevs and hands the data plane to the NSS cores, `qca-ssdk` programs
 the PPE switch, and `nss-bridge-mgr`/`vlan-mgr` mirror Linux bridge state into
 hardware tables.
 
-This stack keeps OpenWrt main's upstream drivers from
-[PR #22381](https://github.com/openwrt/openwrt/pull/22381):
+This stack keeps OpenWrt main's stock ethernet/DSA drivers (merged via
+[PR #22381](https://github.com/openwrt/openwrt/pull/22381)):
 
 - **`qca_edma`** — the ethernet driver for the shared EDMA DMA engine;
 - **`qca_ppe`** — the PPE switch driver (DSA, out-of-band tagging);
@@ -28,7 +28,7 @@ flowchart TB
     drv["qca-nss-drv<br/>(vendor, feed)"]
     fw["NSS cores (fw)<br/>UBI32 @0x39/38M"]
     glue["kmod-qca-ppe-nss<br/>(glue, this repo)"]
-    subgraph UP["upstream — PR #22381"]
+    subgraph UP["upstream openwrt/main"]
       direction LR
       edma["qca_edma"]
       ppe["qca_ppe"]
@@ -88,9 +88,10 @@ Two consequences drive the whole runtime model (see [[Runtime Operation]]):
 ## Hardening `qca_edma` for the shared block
 
 Three `qca_edma` behaviors were fatal or wrong once the firmware shares the
-block (commit *"make shared-EDMA register usage NSS-firmware safe"*). The first
-is reachable host-only as well, so all three are relevant to PR #22381 even
-without NSS (see [[Limitations and Roadmap]]):
+block (commit *"make shared-EDMA register usage NSS-firmware safe"*). They were
+submitted upstream as [openwrt/openwrt#24185](https://github.com/openwrt/openwrt/pull/24185)
+but closed as NSS-specific — none reproduces on a plain non-NSS build, so they
+are carried in this fork (see [[Limitations and Roadmap]]):
 
 1. **Misc-interrupt storm.** Probe left `EDMA_REG_MISC_INT_MASK = 0x1ff` with a
    handler that reads `MISC_INT_STAT` but never acks or masks. Any sticky misc

@@ -133,16 +133,13 @@ The 12.5 firmware does not ECN-mark (verified at the firmware level; see
 - Under bursty load the MEDIUM profile logs occasional N2H payload-allocation
   failures (hundreds per tens of millions of packets); no measured throughput
   effect.
-- A single `WARN_ON` in `skb_try_coalesce` can fire once from the NSS RX
-  delivery path (`nss_core_handle_napi_queue` → GRO), most likely a `pp_recycle`
-  flag mismatch between firmware-delivered skbs and the host coalesce path.
-  `WARN_ON_ONCE`, non-fatal, no observed effect on forwarding.
+## qca_edma shared-block findings (openwrt/openwrt#24185, closed as NSS-specific)
 
-## Findings relevant to upstream (PR #22381)
-
-Three `qca_edma` shared-block bugs found during this work are relevant even
-without NSS and are tracked for PR #22381 review (full root cause in
-[[Architecture]]):
+Three `qca_edma` shared-block bugs surfaced during this work. They were
+submitted upstream as [openwrt/openwrt#24185](https://github.com/openwrt/openwrt/pull/24185)
+but closed as NSS-specific — none reproduces on a plain non-NSS build (they only
+bite once the NSS firmware co-owns the EDMA block), so they are carried in this
+fork (full root cause in [[Architecture]]):
 
 1. **Misc-interrupt handling can storm** — mask left at `0x1ff` with a handler
    that never acks or masks.
@@ -155,13 +152,16 @@ without NSS and are tracked for PR #22381 review (full root cause in
 
 - **Final release image** for the validated device class (hardened toolchain,
   LuCI, the SQM stack preconfigured) with a full validation pass on it.
-- **Wi-Fi patch-set reduction**: drop the audited obsolete/no-op patches and the
-  mesh chain; submit the generic ath11k fixes upstream.
+- **Wi-Fi patch-set reduction**: drop the audited obsolete/no-op patches; submit
+  the generic ath11k fixes upstream. (The mesh chain is retained, gated behind
+  `ATH11K_NSS_MESH_SUPPORT` + `NSS_FIRMWARE_VERSION_11_4`.)
 - **A/B benchmark vs the vendor-driver stack** (same device, qosmio tree image)
   for throughput, SQM grades and Wi-Fi performance.
-- **Upstreaming**: feed the three `qca_edma` findings into PR #22381 review;
-  long-term, the glue could become a proper in-tree consumer of a stable
-  redirect API.
+- **Upstreaming**: four device-general driver fixes are open against
+  openwrt/openwrt (#24186–#24189: PSGMII MAC mode, UNIPHY configure-once, TXMAC
+  gating, EEE disable); the three shared-EDMA findings (#24185) were closed as
+  NSS-specific. Long-term, the glue could become a proper in-tree consumer of a
+  stable redirect API.
 - **More boards**: the DT and drivers cover the whole IPQ807x family; per-board
   validation reports are the missing piece.
 

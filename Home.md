@@ -18,7 +18,7 @@ these pages are from measurement on hardware.
 
 | Repo | Branch | Contents |
 |---|---|---|
-| [openwrt-nss-edma](https://github.com/JuliusBairaktaris/openwrt-nss-edma) | `nss-edma-rework` | OpenWrt tree: PR #22381 + the integration series (kernel patches, the `kmod-qca-ppe-nss` glue, device tree) |
+| [openwrt-nss-edma](https://github.com/JuliusBairaktaris/openwrt-nss-edma) | `nss-edma-rework` | OpenWrt tree: rebases directly onto openwrt/main (upstream `qca_edma`/`qca_ppe`, merged via PR #22381) + the integration series (kernel patches, the `kmod-qca-ppe-nss` glue, device tree) |
 | [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) | `edma-nss` | Package feed: `qca-nss-drv`, `qca-nss-ecm`, `qca-nss-clients` (qdisc/igs/pppoe/bridge-mgr), `qca-mcs`, `nss-firmware`, `sqm-scripts-nss` |
 | [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | `main` | GitHub-Actions image builder that wires the two repos together |
 
