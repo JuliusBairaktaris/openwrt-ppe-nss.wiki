@@ -210,10 +210,12 @@ talks to `qca-nss-drv` only.
 
 - The NSS front end is selected with the `front_end_selection=1` module
   parameter.
-- **VLAN offload needs no vlan-mgr**: ECM's unicast rules embed the VLAN tag in
-  `nircm->vlan_primary_rule` using the physical port's interface number, so
-  PPPoE-over-VLAN uplinks offload on the plain stack (verified end to end with a
-  tagged PPPoE WAN).
+- **Accelerated VLAN flows need no vlan-mgr**: ECM's unicast rules embed the VLAN
+  tag in `nircm->vlan_primary_rule` using the physical port's interface number,
+  so PPPoE-over-VLAN uplinks and routed VLAN flows offload on the plain stack
+  (verified end to end with a tagged PPPoE WAN). A standalone tagged-VLAN
+  *interface* with its own IP is the one case that needs the opt-in `vlan-mgr`
+  (see [[Runtime Operation]] and [[Limitations and Roadmap]]).
 - `ppe_vp` is irrelevant: `nss_ppe_vp.c` is the only ssdk consumer inside
   `qca-nss-drv` and ECM does not use it, so the driver is built with PPE-VP
   support disabled.

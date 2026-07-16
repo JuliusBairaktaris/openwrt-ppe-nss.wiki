@@ -159,6 +159,55 @@ path).
 - PPPoE-over-VLAN offloads without any VLAN manager (the tag is embedded in
   ECM's unicast rule; verified at line rate on a tagged PPPoE WAN).
 
+## VLAN
+
+Most VLAN configurations offload with **nothing extra to enable**:
+
+- **PPPoE-over-VLAN WAN** (a `pppoe-wan` riding a tagged interface, e.g. the
+  common ISP `VID 7`) — the tag lives in ECM's unicast rule, offloaded at line
+  rate. This is the typical case and needs no VLAN manager.
+- **Kernel VLAN-filtering bridges** (`bridge vlan add dev ... vid ...`) — handled
+  by `qca_ppe`'s own DSA VLAN ops, including inter-VLAN routing between a
+  bridge's VLANs. See [[Limitations and Roadmap]].
+- **Plain untagged DSA ports** — always offloaded.
+
+### Standalone tagged-VLAN interfaces (the VLAN manager)
+
+A tagged netdev created directly on a port and given its **own IP** — a routed
+VLAN uplink or a management VLAN, e.g.
+
+```sh
+ip link add link wan name wan.10 type vlan id 10
+# DHCP or a static address on wan.10
+```
+
+needs the **NSS VLAN manager** (`kmod-qca-nss-drv-vlan-mgr`). Without it, with the
+plane armed, the firmware delivers the inbound half of such a flow untagged on
+the parent interface and the VLAN netdev never sees it (the software stack has
+no such problem — this is offload-only). The manager registers the VLAN as a
+firmware interface and programs the matching PPE VLAN translation so the tag is
+preserved end to end.
+
+It is **opt-in and experimental**, shipped in the OpenWrt tree but not loaded by
+default (the home reference image does not select it at all — its WAN is
+PPPoE-over-VLAN, covered above). To enable it in a build that includes the
+package:
+
+```sh
+uci set nss.general.vlan_mgr='1'   # nss-up modprobes qca-nss-vlan after bridge-mgr
+uci commit nss
+```
+
+Constraints: single 802.1Q tag on a plain DSA port only — QinQ / 802.1ad and
+bonded underlays are refused at creation.
+
+> **Do not enable the manager on a router whose WAN is PPPoE-over-VLAN.** It
+> registers *every* tagged netdev, and bringing a PPPoE session's VLAN underlay
+> (e.g. `wan.7`) under it black-holes the WAN — that path already offloads
+> without the manager (see above) and must not be routed through it. The manager
+> is for standalone routed/management VLANs on boards that have no
+> PPPoE-over-VLAN uplink.
+
 ## Teardown
 
 - `rmmod qca-nss-drv` with attached ports works (a stock-driver

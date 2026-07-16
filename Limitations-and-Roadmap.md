@@ -12,12 +12,17 @@ in [[Architecture]]). Three parts of the vendor `nss-bridge-mgr` are
 deliberately not carried, because each needs infrastructure this stack drops and
 none affects a plain LAN bridge:
 
-- **VLAN sub-interfaces as bridge members** (e.g. `eth0.100` enslaved to a
-  bridge) need `vlan-mgr`, a separate manager making ~25 `fal_*` ssdk calls.
-  Plain ports and kernel VLAN-filtering bridges (`bridge vlan ...`, handled by
-  `qca_ppe`'s own DSA VLAN ops) are unaffected; only a tagged netdev used as a
-  member falls back to the software bridge. Porting it would mirror the
-  bridge-mgr decoupling: re-point vlan-mgr's ssdk calls onto `qca_ppe_vlan.c`.
+- **Tagged-VLAN netdevs** (e.g. `wan.10`, or `eth0.100` enslaved to a bridge)
+  need `vlan-mgr`, a separate manager that programs the PPE VLAN translation
+  through `qca_ppe_vlan.c` (the same PPE decoupling as bridge-mgr). It ships as
+  the opt-in, experimental `kmod-qca-nss-drv-vlan-mgr`, exercising the
+  **standalone routed VLAN interface** (a tagged netdev with its own IP — e.g.
+  [issue #7](https://github.com/JuliusBairaktaris/openwrt-nss-edma/issues/7));
+  the VLAN-as-bridge-member sub-case shares the same machinery. Enabling it and
+  its sharp edges (notably: not over a PPPoE-over-VLAN WAN) are in
+  [[Runtime Operation]]. Plain ports and kernel VLAN-filtering bridges
+  (`bridge vlan ...`, handled by `qca_ppe`'s own DSA VLAN ops) do not need it;
+  the home reference image does not ship it.
 - **Bonding/LAG members** need the QSDK kernel bonding hooks (`bond_get_id`)
   this tree does not carry; LAG-in-bridge stays on the host.
 - **OpenVSwitch** bridges need `ovsmgr`; the OVS path is compiled out.
@@ -174,8 +179,10 @@ ECM support and kernel hooks are already in the tree. One shaping
 limitation is architectural to the NSS Wi-Fi offload path and shared by all
 NSS builds: a Wi-Fi station whose air throughput is below the WAN shaper rate
 queues in the Wi-Fi firmware's per-station path, which has no AQM — that
-station sees high loaded latency while everything else stays isolated. The vendor extras not
-carried — routed multicast, VLAN-over-bridge / bonding / OVS bridge members, and
-the tunnel/VPN managers (GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec) — each
-sit behind their own kernel hooks or managers and are add-on items gated on a
-real need and a validation pass, not missing core function.
+station sees high loaded latency while everything else stays isolated. A standalone tagged-VLAN
+interface (routed VLAN uplink / management VLAN) is offloaded via the opt-in
+`vlan-mgr` (see [[Runtime Operation]]). The vendor extras not carried — routed
+multicast, VLAN-over-bonding / OVS bridge members, and the tunnel/VPN managers
+(GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec) — each sit behind their own
+kernel hooks or managers and are add-on items gated on a real need and a
+validation pass, not missing core function.
