@@ -242,11 +242,13 @@ own dynamic interfaces (a wifili SoC interface plus per-vif vdevs) with
   defers until a port is armed — so loading the module stack can never boot the
   firmware (which would kill all wired RX). Arming re-attaches the deferred core
   devices and boots the firmware synchronously.
-- **Two-phase Wi-Fi.** ath11k's NSS setup runs during the radio probe and
-  hard-fails if the firmware is not up, so radios start in host mode
-  (`nss_offload=0`) and are re-probed (platform unbind/bind) with
-  `nss_offload=1` once the data plane is armed. Host-mode Wi-Fi is therefore
-  always available as the recovery path.
+- **Arm-then-bind Wi-Fi.** ath11k's NSS setup runs during the radio probe and
+  hard-fails if the firmware is not up, so the `nss` service arms the data
+  plane first and only then loads ath11k with `nss_offload=1` — the radios
+  bind once, directly onto the NSS data path (ath11k has no module autoload
+  in this tree). Host-mode Wi-Fi remains the recovery path: it is what loads
+  when the offload is disabled or arming fails, and what `nss-up` falls back
+  to (one unbind/bind re-probe) if the offloaded radios fail to register.
 - ECM accelerates routed Wi-Fi client flows through the wifili vdevs with no
   extra manager; same-LAN Wi-Fi↔wire traffic stays on the host bridge (Wi-Fi
   bridge offload is deferred). NSS mesh offload is available as a build

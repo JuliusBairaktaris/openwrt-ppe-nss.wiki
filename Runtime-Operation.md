@@ -124,26 +124,28 @@ flow-hashes traffic across the queues, preserving per-flow ordering.
 
 ## ath11k Wi-Fi offload
 
-Images built with `CONFIG_ATH11K_NSS_SUPPORT` boot with **host-mode Wi-Fi**
-(`nss_offload=0`, `frame_mode=2`). Moving the radios onto the NSS data path
-happens at runtime, after the firmware is up (ath11k's NSS setup hard-fails
-otherwise), by flipping the parameter and re-probing the radio:
+ath11k's NSS setup runs during the radio probe and hard-fails if the firmware
+is not up — so the radio must bind *after* the data plane is armed. The `nss`
+service does exactly that, once, before netifd: arm the plane, apply the pbuf
+tuning, then load ath11k with `nss_offload` already set. The radios bind a
+single time, directly onto their data path, and the WCSS remoteproc boots
+exactly once per boot. ath11k has no module autoload in this tree; the `nss`
+service owns Wi-Fi bring-up on both the offloaded and the host path. The
+manual equivalent (an image without `nss-tools`), after arming the plane by
+hand:
 
 ```sh
-wifi down                       # avoid a pending-ack WARN at unbind
+modprobe ath11k
 echo 1 > /sys/module/ath11k/parameters/nss_offload
-echo c000000.wifi > /sys/bus/platform/drivers/ath11k/unbind
-echo c000000.wifi > /sys/bus/platform/drivers/ath11k/bind
-/etc/init.d/qca-nss-pbuf start  # n2h pool tuning + `wifi up`
+/etc/init.d/qca-nss-pbuf start  # n2h pool tuning before the radios bind
+modprobe ath11k_ahb
 ```
 
-The rebind cycles the WCSS remoteproc; phy indexes change, but OpenWrt matches
-radios by DT path, so the APs return unattended. `qca-nss-pbuf` (shipped with
-kmod-ath11k) applies the per-memory-profile n2h buffer-pool sysctls — on a
-512 MB board expect a one-time ~35 MB pool growth after offload comes up, flat
-afterwards. If the radios fail to register with offload enabled, set
-`nss_offload=0` and rebind again; Wi-Fi returns in host mode (the recovery
-path).
+`qca-nss-pbuf` (shipped with kmod-ath11k) applies the per-memory-profile n2h
+buffer-pool sysctls — on a 512 MB board expect a one-time ~35 MB pool growth
+when offload comes up, flat afterwards. If the radios fail to register with
+offload enabled, `nss-up` falls back on its own: `nss_offload=0`, one
+unbind/bind re-probe, and Wi-Fi returns in host mode (the recovery path).
 
 ## ECM notes
 
