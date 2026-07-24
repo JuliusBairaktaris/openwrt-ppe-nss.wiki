@@ -51,6 +51,8 @@ leaks or stalls.
   toolbox, and the rules that keep a remote device reachable.
 - **[[SQM and Shaping]]** — the NSS qdiscs, `nss-edma.qos`, and the firmware
   shaping behaviors verified at the firmware level.
+- **[[Diagnosing a Wedged Port]]** — a port that is link-up and passing nothing:
+  what to capture before rebooting, and what each reading means.
 - **[[Hardware Support]]** — device coverage, port/interface numbering, memory
   profiles.
 - **[[Development and Testing]]** — build notes, the sysupgrade-only test
