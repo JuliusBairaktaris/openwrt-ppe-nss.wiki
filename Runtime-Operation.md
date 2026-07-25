@@ -13,10 +13,11 @@ until reboot. So, in this stack:
 
 - No NSS kernel module is autoloaded — `AUTOLOAD` is stripped from every
   package.
-- Arming is not in the boot critical path. The device finishes booting on the
-  plain host stack (EDMA networking up, firmware not running); only then does the
-  `nss` service (START=99) run `nss-up` to arm the plane, so a boot is survivable
-  even if arming fails. Opt out of auto-arming durably with
+- Arming is not in the boot critical path. The `nss` service (START=19) makes the
+  data-path decision before netifd and arms the plane; if arming fails it falls
+  back to the plain host stack and carries on, so a boot is survivable either
+  way, and the rest of the plane is layered on afterwards by `nss-up`. Opt out of
+  auto-arming durably with
   `uci set nss.general.enabled='0'`. (`qca-nss-drv`'s own init script only sets
   IRQ affinity/RPS; the ECM and SQM scripts refuse to load their modules unless
   `qca_nss_drv` is already loaded.)
@@ -106,11 +107,21 @@ every packet the firmware hands the host serializes on core 0:
   flows across the queues. `nss-up` re-runs the service after arming because
   at boot it fires before the deferred probe has created the interrupts.
 - Firmware RPS still lands host-terminated flows on queue 0 (core 0), so
-  bring-up also sets Linux RPS (`rps_cpus=e`) on the delivery netdevs
-  (`br-lan`, the VAPs) to fan the receive softirq work out to cores 1-3.
-  VAP recreation (wifi reload, channel change) silently resets the mask; a
-  net hotplug script re-applies it, and bring-up runs a final pass after SQM
-  since the boot-time bridge/hostapd churn can also reset it.
+  `net.core.rps_default_mask=e` (`/etc/sysctl.d/12-nss-networking.conf`) fans
+  the receive softirq work out to cores 1-3. The kernel applies it at rx-queue
+  creation and the sysctl service runs before netifd, so every delivery netdev
+  created afterwards — the bridges, `pppoe-wan`, the IGS `ifb-*` devices — gets
+  the mask and keeps it across recreation, with nothing to re-apply.
+  The Wi-Fi VAPs are the exception, and deliberately so: OpenWrt's own
+  `packet_steering` service owns `rps_cpus` for netdevs that have a `device`
+  symlink and no `lower_*` — on ipq807x the Wi-Fi VAPs and the EDMA conduit
+  netdev — and re-runs on every `interface.*` event. We set
+  `network.globals.packet_steering='0'` (from the `nss-tools` uci-default, and
+  `qca-nss-ecm`'s init forces it again on every start) to keep its
+  NAPI-placement heuristics out of an offloaded datapath, and in that mode it
+  writes `0` to those queues. No core-0 bottleneck on Wi-Fi receive has ever
+  been measured in this state, so there is nothing to reclaim; anything that
+  writes a VAP `rps_cpus` is erased again within a second.
 - The firmware's N2H delivery queue defaults to 256 packets, which drops
   line-rate bursts aimed at the router itself (visible as
   `n2h_rx_queue[0]_drops`); the pbuf service raises it to 2048, the maximum
