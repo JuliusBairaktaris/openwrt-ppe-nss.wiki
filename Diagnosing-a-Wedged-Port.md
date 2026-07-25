@@ -56,9 +56,9 @@ Run this and keep the output; it contains every discriminator used below.
 ```
 
 Take this capture *before* rebooting: a wedge is intermittent, and a reboot is
-the one action that destroys the evidence. Nothing on the box reboots itself —
-if you want an unattended reboot-on-death for a headless node, install the
-upstream `watchcat` package and point it at your own gateway.
+the one action that destroys the evidence. If the datapath was dead long enough
+for the recovery service to fire, a fuller capture is already on flash in
+`/root/auto-recovery/<timestamp>/` — take that too.
 
 ## The four signatures
 
@@ -190,7 +190,7 @@ of uptime, and the traffic pattern at the time is often the trigger.
 
 ## Related
 
-- [[Runtime Operation]] — arming NSS, reading `nss-status`
+- [[Runtime Operation]] — arming NSS, the recovery service, reading `nss-status`
 - [[SQM and Shaping]] — how the shaper tree is built and why it sits on the physical port
 - [[Architecture]] — the host/firmware split and per-port datapath ownership
 - [[Limitations and Roadmap]] — known unresolved failure modes
