@@ -45,15 +45,23 @@ Run this and keep the output; it contains every discriminator used below.
 ```sh
 {
   date; uptime
+  cat /etc/openwrt_release
   ip -br link
   nss-status -l2
   nss-status -d
+  nss-wedge-watch -1
   tc -s qdisc show dev <port>
   cat /sys/kernel/debug/qca-ppe-nss/status
+  echo "--- port scheduler TDM ---"
+  i=0; while [ $i -lt 50 ]; do devmem $((0x3a47a000 + i * 16)) 32; i=$((i + 1)); done
   dmesg | tail -100
   logread | tail -200
 } > /tmp/wedge.txt 2>&1
 ```
+
+The TDM dump is the switch's scheduler timetable. It is fixed at boot and never
+changes afterwards, so it does not describe the wedge — it identifies which
+scheduler behaviour your build has. Do not try to read it; just include it.
 
 Take this capture *before* rebooting: a wedge is intermittent, and a reboot is
 the one action that destroys the evidence. If the datapath was dead long enough
@@ -176,17 +184,22 @@ a link bounce failed differently from one that needs a full reboot. Note it.
 
 ## Reporting a wedge
 
-Wedges are hard to reproduce, so a report is only actionable with the state
-captured *while wedged*. Include:
+A wedge is intermittent, so a report is only actionable with state captured
+*while the port is still dead*. Five things:
 
-- the `/tmp/wedge.txt` snapshot above, taken before any recovery
-- **which recovery step worked** (link bounce / shaper delete / SQM restart / reboot)
-- whether SQM is enabled (`uci get sqm.wan.enabled`) and your configured rates
-- your device, and whether NSS was armed (`uci get nss.general.enabled`)
-- how long the box had been up, and what traffic was running
+1. **`/tmp/wedge.txt`** from the snapshot above, taken before any recovery.
+2. **Which recovery step worked** — link bounce, shaper delete, SQM restart, or
+   only a reboot.
+3. **Was there a link event just before it died?** Look in the `dmesg` part of
+   the snapshot for a `Link is Down` or `Link is Up` on *any* port in the minute
+   before. "No" is as useful as "yes" — they point at different faults, and this
+   is the single most valuable line in a report.
+4. **Which build** — the tree and commit you built from. Different trees do not
+   share this driver, so this decides which code you are running at all.
+5. **What was running** — uptime, the traffic at the time, plus
+   `uci get nss.general.enabled` and `uci get sqm.wan.enabled` with your rates.
 
-The last two matter more than they look: several wedges only appear after hours
-of uptime, and the traffic pattern at the time is often the trigger.
+If you can only manage two, send 1 and 3.
 
 ## Related
 
