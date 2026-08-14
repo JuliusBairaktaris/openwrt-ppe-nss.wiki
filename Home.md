@@ -8,6 +8,11 @@ NSS offloads NAT, routing, PPPoE, VLAN, L2 bridging, traffic shaping and Wi-Fi
 forwarding from the ARM cores onto the SoC's dedicated network hardware. New to
 the concept? Start with **[[NSS Offload Explained]]**.
 
+**Ready-to-flash images** for every IPQ807x device are at
+[Qualcommax_NSS_Builder → Releases](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder/releases/latest).
+They bring the offload up at boot, and `uci set nss.general.enabled='0'`
+returns the box to the plain host stack (see **[[Runtime Operation]]**).
+
 The integration was brought up on a Xiaomi AX3600 (IPQ8071A, 512 MB) without
 serial-console access; the firmware data plane attaches to the mainline drivers
 through one small glue module (`kmod-qca-ppe-nss`). As far as we know it is the
@@ -20,7 +25,7 @@ these pages are from measurement on hardware.
 |---|---|---|
 | [openwrt-nss-edma](https://github.com/JuliusBairaktaris/openwrt-nss-edma) | `nss-edma-rework` | OpenWrt tree: rebases directly onto openwrt/main (upstream `qca_edma`/`qca_ppe`, merged via PR #22381) + the integration series (kernel patches, the `kmod-qca-ppe-nss` glue, device tree) |
 | [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) | `edma-nss` | Package feed: `qca-nss-drv`, `qca-nss-ecm`, `qca-nss-clients` (qdisc/igs/pppoe/bridge-mgr), `qca-mcs`, `nss-firmware`, `sqm-scripts-nss` |
-| [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | `main` | GitHub-Actions image builder that wires the two repos together |
+| [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | `main` | GitHub-Actions image builder that wires the two repos together and publishes an image for every IPQ807x device |
 
 ## Measured results
 
