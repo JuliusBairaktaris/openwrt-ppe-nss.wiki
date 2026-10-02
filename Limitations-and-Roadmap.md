@@ -1,188 +1,138 @@
 # Limitations and Roadmap
 
-What this stack deliberately does not offload, what is deferred and why, and
-findings that matter beyond this project.
+What is not offloaded, known limits, and open work.
 
-## Not offloaded (by design, for now)
+## Offload coverage
 
-### Bridge members: VLAN sub-interfaces, bonding, OVS
+| Feature | State |
+|---|---|
+| IPv4 NAT, IPv6 routing (ECM) | offloaded |
+| PPPoE, PPPoE over VLAN | offloaded |
+| 802.1Q VLAN in ECM rules, VLAN-filtering bridges, inter-VLAN routing | offloaded |
+| Tagged VLAN interface with its own IP | opt-in `vlan-mgr`, experimental |
+| Wired bridge forwarding | offloaded (`nss-bridge-mgr`) |
+| Routing between two subnets on one bridge | offloaded (ECM patch 0030) |
+| Same-subnet multicast | offloaded (`qca-mcs`) |
+| Routed multicast (IPTV) | supported, needs a multicast routing daemon |
+| SQM: egress, ingress (IGS), per-port upload IGS, DSCP fast lane | offloaded |
+| ath11k Wi-Fi (wifili) | offloaded, both radios |
+| 802.11s mesh | offloaded on the 11.4 firmware (`edma-nss-mesh` images) |
+| Raw-IP (cellular) WAN | ECM support on 12.5 with `NSS_DRV_RMNET_ENABLE`; not on IPQ60xx |
+| MAP-T | ECM's MAP-T support builds with `kmod-nat46`; the NSS MAP-T client is not packaged; not validated |
+| Bonding/LAG, OVS, GRE, VXLAN, 6RD/SIT, IPIP6, PPTP, L2TPv2, macvlan | not offloaded |
+| IPsec, DTLS/TLS | not offloaded |
+| CoDel ECN marking | not supported by the firmware |
 
-Wired Linux-bridge L2 forwarding **is** offloaded (see *Hardware bridge offload*
-in [[Architecture]]). Three parts of the vendor `nss-bridge-mgr` are
-deliberately not carried, because each needs infrastructure this stack drops and
-none affects a plain LAN bridge:
+## No firmware re-arm after a driver reload
 
-- **Tagged-VLAN netdevs** (e.g. `wan.10`, or `eth0.100` enslaved to a bridge)
-  need `vlan-mgr`, a separate manager that programs the PPE VLAN translation
-  through `qca_ppe_vlan.c` (the same PPE decoupling as bridge-mgr). It ships as
-  the opt-in, experimental `kmod-qca-nss-drv-vlan-mgr`, exercising the
-  **standalone routed VLAN interface** (a tagged netdev with its own IP — e.g.
-  [issue #7](https://github.com/JuliusBairaktaris/openwrt-nss-edma/issues/7));
-  the VLAN-as-bridge-member sub-case shares the same machinery. Enabling it and
-  its sharp edges (notably: not over a PPPoE-over-VLAN WAN) are in
-  [[Runtime Operation]]. Plain ports and kernel VLAN-filtering bridges
-  (`bridge vlan ...`, handled by `qca_ppe`'s own DSA VLAN ops) do not need it;
-  the home reference image does not ship it.
-- **Bonding/LAG members** need the QSDK kernel bonding hooks (`bond_get_id`)
-  this tree does not carry; LAG-in-bridge stays on the host.
-- **OpenVSwitch** bridges need `ovsmgr`; the OVS path is compiled out.
+The NSS plane arms once per boot. `rmmod qca-nss-drv` detaches cleanly: the
+NSS cores are held in reset, `qca_edma` restores its host-only EDMA baseline,
+and wired networking continues on the host path without a reboot.
 
-Wi-Fi bridge members are forwarded by the host until Wi-Fi offload makes them
-NSS interfaces; with offload up they attach on the next bridge join.
+Loading the driver again does not bring the offload back. The reloaded
+firmware's core 0 traps early in boot, reports a core dump, and never serves
+its interfaces; port attach messages time out. A further reload over that
+state can stall the SoC. Returning to the offloaded plane needs a reboot.
 
-### Inter-VLAN routing on VLAN-filtering bridges
+## Bridge members: VLAN sub-interfaces, bonding, OVS
 
-Routed traffic between the VLANs of a bridge-vlan-configured bridge (the usual
-LAN/DMZ/IoT segmentation) is offloaded. The acceleration rule carries each
-side's VLAN exactly as it appears on the wire of the bridge port: tagged for
-tagged members, no tag for untagged/pvid members. A membership the rule cannot
-express (a port that is pvid but not untagged for a VLAN, or the reverse)
-keeps that flow on the host path instead of guessing. Earlier builds
-programmed the VLAN tag unconditionally, which black-holed
-routed flows into untagged/pvid VLAN members a few seconds after acceleration
-engaged (the firmware validates the ingress VLAN of accelerated flows).
+Wired bridge forwarding is offloaded (see [[Architecture]]). Not offloaded:
 
-### Inter-subnet routing on one bridge — offloaded (in-tree, no config)
+- Tagged VLAN netdevs (`wan.10`, or `eth0.100` in a bridge) need `vlan-mgr`,
+  shipped as the opt-in `kmod-qca-nss-drv-vlan-mgr`. It drives the PPE
+  through `qca_ppe`. See [[Runtime Operation]] for enabling it and for why it
+  must not run over a PPPoE-over-VLAN WAN.
+- Bonding/LAG members need the QSDK kernel bonding hooks, which this tree does
+  not carry. ECM is built with `ECM_INTERFACE_BOND_ENABLE=n`.
+- OVS needs `ovsmgr`; it is compiled out.
 
-A common setup aliases two IP subnets on a single `br-lan` (e.g.
-`192.168.1.0/24` + `192.168.2.0/24`). Routing between them is a hairpin — in and
-out the same bridge device — which ECM used to punt to the host. The firmware
-routes it fine (by interface number, same rule shape as LAN→WAN); the blocker
-was purely host-side. ECM patch `0030` drives the routed-create from the bridge
-hook when the ingress is also this bridge (gated so genuine WAN→LAN routed
-traffic is untouched). Validated: a sustained `lan1↔lan2` flow accelerates
-(`from=lan1 to=lan2 accel_mode=2`), host-exception counter flat — offloaded with
-no network-config change.
+Wi-Fi bridge members stay on the host bridge.
 
-### Multicast
+## Inter-VLAN routing on VLAN-filtering bridges
 
-`qca-mcs` IGMP/MLD snooping + `ECM_MULTICAST_ENABLE=y` are built (the kernel
-bridge/ipmr hooks are kernel patch `0971`; qca-mcs is loaded runtime-opt-in by
-`nss-up`, no AUTOLOAD).
+Routing between the VLANs of one bridge (LAN, DMZ, IoT) is offloaded. The rule
+carries each side's VLAN as it appears on the bridge port: tagged for tagged
+members, untagged for untagged/pvid members. A membership the rule cannot
+express (pvid but not untagged, or the reverse) keeps the flow on the host
+path.
 
-- **Same-subnet (bridged) multicast is offloaded:** with a snooped member, the
-  PPE hardware-bridges the stream to subscribed ports and the host stays flat
-  (the old image flooded it to the host 1:1).
-- **Routed/replicated L3 multicast** (the ECM `mc_create` rule → firmware path)
-  is fully plumbed and byte-for-byte at parity with qosmio, but it only fires
-  with (a) a userspace multicast-routing daemon installing a kernel MFC entry
-  and (b) the second subnet on its own netdev (one bridge is a single ipmr VIF,
-  a hairpin ECM filters out). The default image does **not** bundle a multicast
-  daemon — there is no WAN/IPTV multicast source on the reference network. To
-  enable it in a fork, add `igmpproxy` (or `smcroute`) and a two-VIF topology;
-  ECM then offloads each MFC entry. qosmio's default image behaves identically;
-  this is operational setup, not a code gap.
-- **IGMPv3/MLDv2 report handling over a PPPoE WAN is not hardware-accelerated**
-  by the firmware: the join/leave signaling takes the CPU path. The multicast
-  streams themselves are accelerated as above; signaling is a trickle, so this
-  costs correctness nothing and throughput nearly nothing.
+## Two subnets on one bridge
 
-### Wi-Fi offload (ath11k) — integrated, with bounds
+Routing between two subnets on one `br-lan` enters and leaves the same bridge.
+ECM patch `0030` creates the routed rule from the bridge hook when the ingress
+is the same bridge, with no config change. A `lan1` to `lan2` flow accelerates
+(`from=lan1 to=lan2 accel_mode=2`) with the host exception counter flat.
 
-The wifili data path runs both radios (QCN5024 + QCN5054) on the NSS cores; see
-[[Architecture]] and [[Runtime Operation]]. Bounds:
+## Multicast
 
-- **NSS mesh offload requires the 11.4 firmware build option.** Mesh is a
-  firmware capability: 11.4.0.5 is the only line that supports mesh
-  interfaces, and every newer published firmware (11.5–12.5) rejects them at
-  the firmware level (12.5-210 reports no mesh capability and NACKs the
-  mesh-manager interface create even with the capability check bypassed, on
-  both memory profiles). Selecting `ATH11K_NSS_MESH_SUPPORT` hard-requires
-  `NSS_FIRMWARE_VERSION_11_4` and offloads mesh path/proxy-path forwarding
-  through the NSS Wi-Fi mesh manager. On the default 12.5 build, mesh
-  interfaces keep Wi-Fi on the host path (plain mesh still works, wired
-  offload stays active).
-- **SQM works on both firmware lines with the same `nss-edma.qos` script.**
-  The lines share the shaper configuration ABI and differ only in the
-  statistics wire format (per-node polling on 11.4 vs sync-many on 12.5),
-  which the NSS qdisc module selects at build time from the same config
-  choice that picks the firmware blob. Verified live on 11.4.0.5-6:
-  shaper authority, fq_codel drops, live qdisc statistics, per-port
-  upload IGS and the DSCP fast lane, all alongside mesh offload.
-- Changing `nss_offload` requires re-probing the radio (a platform
-  unbind/bind); it is not a live toggle.
-- The carried Wi-Fi patch set was audited against pristine backports 6.18.26:
-  the verifiably obsolete and dead patches were dropped (89 remain), the mesh
-  chain and the stats/diagnostics group are droppable with quilt regeneration,
-  and a dozen generic ath11k fixes are candidates for upstream submission.
+`qca-mcs` and `ECM_MULTICAST_ENABLE=y` are built; kernel patch `0971` adds the
+bridge and ipmr hooks. `nss-up` loads `qca-mcs`.
 
-### Bonding/LAG, tunnels, IPsec/DTLS, vendor netlink
+- Same-subnet multicast: with a snooped member, the PPE bridges the stream to
+  subscribed ports and the host load stays flat.
+- Routed multicast: ECM turns each kernel MFC entry into a firmware rule. It
+  needs a multicast routing daemon (`igmpproxy` or `smcroute`, not in the
+  images) and the second subnet on its own netdev. One bridge is a single ipmr
+  VIF, which ECM ignores. qosmio's images behave the same.
+- IGMPv3/MLDv2 reports over a PPPoE WAN take the CPU path. The streams are
+  accelerated.
 
-Compiled out or not packaged. The kernel-side bonding hooks come from QSDK
-kernel patches this tree does not carry; the tunnel/crypto managers depend on
-`nss-crypto`/`cfi` stacks that were out of scope. PPTP and L2TPv2 ECM interface
-support is compiled out (no kernel hooks); plain PPPoE offload is fully
-supported.
+## Wi-Fi offload (ath11k)
 
-On `nss-crypto`/`cfi` specifically: their only meaningful consumer is NSS IPsec
-(ESP) offload, and IPsec/DTLS/TLS are marked unsupported for IPQ807x in the
-vendor support matrix anyway, so there is no working high-rate IPsec path to
-feed. The NSS crypto engine accelerates AES/3DES/SHA only — not
-ChaCha20-Poly1305, so it cannot offload WireGuard. And the Cortex-A53 cores
-expose the ARMv8 crypto extensions, so the CPU already does AES/SHA in hardware;
-for the router's own light TLS, inline CPU crypto beats the descriptor
-round-trip to an offload engine. Net: `nss-crypto`/`cfi` is worth revisiting
-only for a working, high-throughput IPsec deployment, which this
-platform/firmware does not provide.
+- Mesh offload needs the 11.4 firmware. 11.4.0.5 is the only line that accepts
+  mesh interfaces: 12.5-210 reports no mesh capability and NACKs the
+  mesh-manager interface create, on both memory profiles.
+  `ATH11K_NSS_MESH_SUPPORT` requires `NSS_FIRMWARE_VERSION_11_4`. On 12.5 a
+  configured mesh interface keeps Wi-Fi on the host path, with wired offload
+  still active.
+- SQM works on both lines with the same `nss-edma.qos`. The lines share the
+  shaper configuration ABI and differ in the statistics format (per-node
+  polling on 11.4, sync-many on 12.5), selected at build time. Verified on
+  11.4.0.5-6 with mesh offload: shaping, fq_codel drops, live statistics,
+  per-port upload IGS and the fast lane.
+- Changing `nss_offload` needs a radio re-probe.
+- Stations slower than the WAN shaper queue in the firmware's per-station path,
+  which has no AQM (see [[SQM and Shaping]]). All NSS builds share this.
+- The NSS Wi-Fi patches (80 in `subsys`, `ath11k` and `mesh`) were audited
+  against backports 6.18.26; obsolete patches were dropped.
 
-### ECN marking from the firmware CoDel
+## Tunnels, crypto, PPTP/L2TP
 
-The 12.5 firmware does not ECN-mark (verified at the firmware level; see
-[[SQM and Shaping]]). Not fixable host-side.
+ECM is built with GRE, 6RD/SIT, IPIP6, PPTP and L2TPv2 off: the PPTP/L2TP
+kernel hooks are not ported, and the others are not validated. ECM is built
+without macvlan support. VXLAN and MAP-T have no NSS client package in this
+tree.
 
-## Known cosmetic issues
+`nss-crypto`/`cfi` are not packaged. Their main user would be NSS IPsec (ESP)
+offload, which this platform and firmware do not provide as a working path.
+The NSS crypto engine does AES/3DES/SHA, not ChaCha20-Poly1305, so it cannot
+offload WireGuard. The Cortex-A53 cores have the ARMv8 crypto extensions, so
+the CPU already does AES/SHA in hardware.
 
-- `rmmod qca-nss-drv` triggers a stock-driver `regulator_put` refcount WARN in
-  devres teardown. Harmless; a latent upstream bug (the vendor stack never
-  rmmods in production).
-- Under bursty load the MEDIUM profile logs occasional N2H payload-allocation
-  failures (hundreds per tens of millions of packets); no measured throughput
-  effect.
-## qca_edma shared-block findings (openwrt/openwrt#24185, closed as NSS-specific)
+## Known issues
 
-Three `qca_edma` shared-block bugs surfaced during this work. They were
-submitted upstream as [openwrt/openwrt#24185](https://github.com/openwrt/openwrt/pull/24185)
-but closed as NSS-specific — none reproduces on a plain non-NSS build (they only
-bite once the NSS firmware co-owns the EDMA block), so they are carried in this
-fork (full root cause in [[Architecture]]):
+- On the MEDIUM profile, bursty load logs occasional N2H payload-allocation
+  failures (hundreds per tens of millions of packets), with no measured effect
+  on throughput.
+- IPQ60xx images are new and lightly tested; the maintainer has no IPQ60xx
+  hardware.
 
-1. **Misc-interrupt handling can storm** — mask left at `0x1ff` with a handler
-   that never acks or masks.
-2. **`edma_irq_disable_all()` overruns the TX interrupt register space** on
-   IPQ807x (wrote into RXFILL registers).
-3. **`edma_hw_stop()` clears global state too broadly** (`PORT_CTRL`, all
-   rings); now host-rings-only.
+## Upstream status
+
+- [#24185](https://github.com/openwrt/openwrt/pull/24185) (`qca_edma`
+  shared-EDMA fixes): closed, because none of the bugs reproduces without the
+  NSS firmware. Carried in this fork (see [[Architecture]]).
+- [#24186](https://github.com/openwrt/openwrt/pull/24186) (uniphy MAC mode
+  and configure-once) and
+  [#24188](https://github.com/openwrt/openwrt/pull/24188) (`qca_ppe`
+  per-port egress wedges): merged.
+- [#24187](https://github.com/openwrt/openwrt/pull/24187) and
+  [#24189](https://github.com/openwrt/openwrt/pull/24189): closed.
 
 ## Roadmap
 
-- **Final release image** for the validated device class (hardened toolchain,
-  LuCI, the SQM stack preconfigured) with a full validation pass on it.
-- **Wi-Fi patch-set reduction**: drop the audited obsolete/no-op patches; submit
-  the generic ath11k fixes upstream. (The mesh chain is retained, gated behind
-  `ATH11K_NSS_MESH_SUPPORT` + `NSS_FIRMWARE_VERSION_11_4`.)
-- **A/B benchmark vs the vendor-driver stack** (same device, qosmio tree image)
-  for throughput, SQM grades and Wi-Fi performance.
-- **Upstreaming**: four device-general driver fixes are open against
-  openwrt/openwrt (#24186–#24189: PSGMII MAC mode, UNIPHY configure-once, TXMAC
-  gating, EEE disable); the three shared-EDMA findings (#24185) were closed as
-  NSS-specific. Long-term, the glue could become a proper in-tree consumer of a
-  stable redirect API.
-- **More boards**: the DT and drivers cover the whole IPQ807x family; per-board
-  validation reports are the missing piece.
-
-This build offloads NATed IPv4, routed IPv6, PPPoE(-over-VLAN), 802.1Q VLAN
-flows, DSCP/mark classification, IGS ingress shaping (download and, per wired
-LAN port, upload — see [[SQM and Shaping]]), hardware bridging of wired
-LAN ports, same-subnet multicast, and both Wi-Fi radios. macvlan offload is
-supported and self-assembling: select `kmod-macvlan` in a custom build; the
-ECM support and kernel hooks are already in the tree. One shaping
-limitation is architectural to the NSS Wi-Fi offload path and shared by all
-NSS builds: a Wi-Fi station whose air throughput is below the WAN shaper rate
-queues in the Wi-Fi firmware's per-station path, which has no AQM — that
-station sees high loaded latency while everything else stays isolated. A standalone tagged-VLAN
-interface (routed VLAN uplink / management VLAN) is offloaded via the opt-in
-`vlan-mgr` (see [[Runtime Operation]]). The vendor extras not carried — routed
-multicast, VLAN-over-bonding / OVS bridge members, and the tunnel/VPN managers
-(GRE, L2TPv2, PPTP, MAP-T, 6RD, VXLAN, SIT, IPsec) — each sit behind their own
-kernel hooks or managers and are add-on items gated on a real need and a
-validation pass, not missing core function.
+- Validation reports from more IPQ807x and IPQ60xx boards.
+- Firmware re-arm after a driver reload.
+- Submit the generic ath11k fixes in the Wi-Fi patch set upstream.
+- An A/B comparison against the vendor-driver stack (qosmio's tree) on the
+  same device: throughput, SQM and Wi-Fi.

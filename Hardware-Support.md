@@ -1,79 +1,100 @@
 # Hardware Support
 
-## Target
+## Targets
 
-`qualcommax/ipq807x` on kernel 6.18. The integration is SoC-family-wide:
-everything rides on the upstream `qca_edma`/`qca_ppe` drivers from PR #22381,
-which cover the whole subtarget.
+`qualcommax/ipq807x` and `qualcommax/ipq60xx` on kernel 6.18, with the
+upstream `qca_edma`/`qca_ppe` drivers from PR #22381.
 
-## Device tree
-
-`ipq8074-nss.dtsi` describes the two UBI32 NSS cores (clocks, resets,
-interrupts, firmware reserved-memory handles, h2n/n2h queue config) and is
-included by **every one of the 39 device trees** in `qualcommax/ipq807x`. A
-kernel patch renames the upstream `nss` reserved-memory region to the label the
-dtsi references; the region itself is in the SoC `.dtsi`, so it is there on
-every board.
-
-Adding a board to the target is therefore two lines away from NSS support: the
-`#include "ipq8074-nss.dtsi"` in its device tree, and its entry in the ath11k
-memory-profile list below if it has less than 1 GB. Nothing else in the stack
-is per-device — the port set is derived from the live DSA topology at runtime.
-
-Boards that never load the NSS packages are unaffected: nothing binds to these
-nodes until `qca-nss-drv` loads, and the EDMA data path is untouched while the
-firmware is not booted. `ramoops` (pstore crash console) is target-wide, with a
-`pstore-archive` init script that preserves crash logs across reboots.
-
-## Memory profiles
-
-Two profiles scale with board RAM, and both are compile-time and image-wide:
-the NSS profile sizes the firmware's buffer pools, the ath11k one its peer and
-ring limits. One image therefore targets one pairing (see
-[[Firmware and Source Pins]]), which is why the prebuilt images come in one
-build per RAM class:
-
-| Board RAM | NSS profile | ath11k profile | Note |
+| SoC family | NSS cores | NSS firmware (default) | Mesh firmware |
 |---|---|---|---|
-| 1 GB (AX9000, RAX120v2, …) | `NSS_MEM_PROFILE_HIGH` | `ATH11K_MEM_PROFILE_1G` | both are the defaults |
-| 512 MB (AX3600, RM2-6, CAX1800, MF269, AX6, WPQ873, MX4200 v1) | `NSS_MEM_PROFILE_MEDIUM` | `ATH11K_MEM_PROFILE_512M` | **both must be selected explicitly** in a multi-device build |
-| 256 MB (WAX218) | `NSS_MEM_PROFILE_LOW` | `ATH11K_MEM_PROFILE_256M` | not hardware-tested |
+| IPQ807x | 2 | `NSS.FW.12.5-210-HK.R` | 11.4.0.5 |
+| IPQ60xx (IPQ6000, IPQ6010, IPQ6018) | 1 | `NSS.FW.12.5-210-CP.R` | 11.4.0.5 |
 
-`kmod-ath11k` carries a per-board list that forces the ath11k profile when the
-Wi-Fi offload is on, but it keys off the single-profile choice symbol, which a
-multi-device build never sets. It therefore covers a build of one device and not
-an image set built for many, where both profiles are whatever the config says.
+## Prebuilt images
 
-## Port and interface numbering (IPQ807x)
+The [Qualcommax_NSS_Builder releases](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder/releases)
+carry one sysupgrade image per board, in an `edma-nss` release and an
+`edma-nss-mesh` release with the same boards. Boards are grouped by memory
+profile, because the profiles are compile-time and image-wide.
 
-One number means three things, and this identity is load-bearing for the whole
-stack:
+| Group | RAM | NSS profile | ath11k profile | Boards |
+|---|---|---|---|---|
+| `xiaomi_ax3600` | 512 MB | MEDIUM | 512M | Xiaomi AX3600 (adds its wireless defaults and an SQM template) |
+| `ipq807x-1g` | 1 GB+ | HIGH | 1G | Aliyun AP8220, Arcadyan AW1000, Asus RT-AX89X, Buffalo WXR-5950AX12, Dynalink DL-WRX36, Edgecore EAP102, Linksys HomeWRK, Linksys MX4200 v2, Linksys MX4300, Linksys MX5300, Linksys MX8500, Netgear RAX120v2, Netgear RBR750, Netgear RBR850, Netgear RBS750, Netgear RBS850, Netgear SXR80, Netgear SXS80, Netgear WAX620, Netgear WAX630, prpl Haze, QNAP 301w, Spectrum SAX1V1K, TCL LINKHUB HH500V, TP-Link Deco X80-5G, TP-Link EAP620 HD v1, TP-Link EAP660 HD v1, Xiaomi AX9000, Yuncore AX880, Zbtlink ZBT-Z800AX, Zyxel NBG7815, Zyxel NWA110AX, Zyxel NWA210AX |
+| `ipq807x-512m` | 512 MB | MEDIUM | 512M | CMCC RM2-6, Compex WPQ873, Edimax CAX1800, Linksys MX4200 v1, Redmi AX6, ZTE MF269 |
+| `ipq807x-256m` | 256 MB | LOW | 256M | Netgear WAX218 |
+| `ipq60xx-1g` | 1 GB+ | MEDIUM | 1G | Cambium Networks XE3-4, JDCloud RE-CS-02, JDCloud RE-CS-07, Link NN6000 v1, Link NN6000 v2, TP-Link EAP620 HD v2, TP-Link EAP620 HD v3, TP-Link EAP623-Outdoor HD v1 |
+| `ipq60xx-512m` | 512 MB | MEDIUM | 512M | 8devices Mango DVK, Alfa Network AP120C-AX, GL.iNet GL-AX1800 (Flint), GL.iNet GL-AXT1800 (Slate AX), JDCloud RE-SS-01, Linksys MR7350, Linksys MR7500, Netgear RBR350, Netgear RBS350, Netgear WAX214, Netgear WAX610, Netgear WAX610Y, Qihoo 360V6, TP-Link EAP610-Outdoor, TP-Link EAP625-Outdoor HD v1, Yuncore FAP650 |
 
-> **PPE port index == DSA out-of-band tag port == NSS physical interface number**
+That is 41 IPQ807x boards and 24 IPQ60xx boards. The MikroTik Chateau 5G R17
+ax is not built: its device tree has no NSS node.
 
-- NSS physical interfaces: 1..6 (`START_IFNUM = 1`).
-- CPU port is PPE port 0 (the DSA conduit).
-- Example, AX3600: `wan` = port 2, `lan1` = 3, `lan2` = 4, `lan3` = 5 → glue
-  arm mask `0x3c`.
-- NSS preheader: 32 bytes.
-
-Physical jack labels on some devices do **not** match netdev names. Trust the
-bridge FDB and carrier state (`/sys/class/net/br-lan/brif/*/port_no`,
-`brctl showmacs`), not the case printing, when mapping cables to ports.
+The images are sysupgrade images only. Install stock OpenWrt first, then flash
+with `sysupgrade -n` for a first install.
 
 ## Validation status
 
-| Device | Status |
+| Boards | Status |
 |---|---|
-| Xiaomi AX3600 (IPQ8071A, 512 MB) | Fully validated: firmware path on all 4 ports, ECM NAT/PPPoE at line rate, NSS SQM, hardware bridge offload, wifili Wi-Fi offload (both radios), production soaks |
-| Other IPQ807x-family boards | DT nodes present, same drivers and port model, prebuilt image published; not yet hardware-tested — reports welcome |
+| Xiaomi AX3600 (IPQ8071A, 512 MB) | Validated: firmware path on all ports, ECM NAT/PPPoE, NSS SQM, bridge offload, wifili on both radios, long soaks |
+| Other IPQ807x boards | Same SoC, drivers and device tree nodes; image published, not hardware-tested here |
+| IPQ60xx boards | New and lightly tested. The maintainer has no IPQ60xx hardware. |
 
-A report against the [prebuilt image](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder/releases/latest)
-for the board is what turns the second row into the first: it is the same tree,
-the same package set and a known config, so the only unknown left is the
-hardware.
+Reports against a prebuilt image are welcome: same tree, same packages, a
+known config. Use the
+[forum thread](https://forum.openwrt.org/t/qualcommax-nss-build/148529) or
+the issue tracker.
 
-Wi-Fi (ath11k) boots in **host mode** on all devices; the NSS **wifili** offload
-(both radios on the NSS data path) is moved on at runtime by `nss-up` —
-validated on the AX3600. See [[Runtime Operation]] for bring-up and
-[[Limitations and Roadmap]] for the bounds.
+## Device tree
+
+`ipq8074-nss.dtsi` describes the two NSS cores (clocks, resets, interrupts,
+firmware reserved memory, h2n/n2h queue config) and is included by every
+IPQ807x device tree in the target. `ipq6018-nss.dtsi` describes the single
+IPQ6018 core and is included by every IPQ60xx board except the MikroTik
+Chateau 5G R17 ax. The IPQ6018 node differs from IPQ8074 in two ways: two
+uniphys instead of three, and no `rmnet_rx`, so a raw-IP (cellular) WAN is not
+offloaded on IPQ60xx. The reserved-memory regions are in the SoC dtsi files
+(kernel patch 0135 adds the IPQ6018 one).
+
+To add a board, include the NSS dtsi in its device tree and put it in the
+image group that matches its RAM. Nothing else is per-board: the port set is
+read from the live DSA topology.
+
+Boards that never load the NSS packages are not affected: nothing binds to
+these nodes until `qca-nss-drv` loads. ramoops (pstore crash console) is
+enabled target-wide, with a `pstore-archive` init script that keeps crash
+logs across reboots.
+
+## Memory profiles
+
+The NSS profile sizes the firmware buffer pools; the ath11k profile sizes peer
+and ring limits. Both are compile-time and apply to the whole image.
+
+- `NSS_MEM_PROFILE_HIGH`: 1 GB IPQ807x boards. Default on ipq807x.
+- `NSS_MEM_PROFILE_MEDIUM`: 512 MB boards, and all IPQ60xx boards. Default
+  on ipq60xx, and the largest profile used there.
+- `NSS_MEM_PROFILE_LOW`: 256 MB boards.
+
+In a multi-device build both profiles must be set explicitly. `kmod-ath11k`
+has a per-board list that selects the ath11k profile, but it keys off the
+single-device choice symbol, which a multi-device build never sets.
+
+## Port and interface numbering
+
+On IPQ807x one number means three things:
+
+> PPE port index == DSA out-of-band tag port == NSS physical interface number
+
+- NSS physical interfaces are 1..6 (`START_IFNUM = 1`). PPE port 0 is the
+  CPU port (the DSA conduit).
+- AX3600: `wan` = 2, `lan1` = 3, `lan2` = 4, `lan3` = 5, so the arm mask is
+  `0x3c`. The `nss` service writes `all` and the glue resolves the ports from
+  DSA, so no board needs a mask.
+- The NSS preheader is 32 bytes.
+
+Jack labels on some boards do not match the netdev names. Use the bridge FDB
+and carrier state (`/sys/class/net/br-lan/brif/*/port_no`, `brctl showmacs`)
+to map cables to ports.
+
+Wi-Fi comes up on the wifili offload path at boot when NSS is enabled, and in
+host mode otherwise (see [[Runtime Operation]]).

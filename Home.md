@@ -1,76 +1,62 @@
 # openwrt-nss-edma
 
-Qualcomm **NSS hardware offload** on **OpenWrt main's upstream `qca_edma` /
-`qca_ppe` ethernet drivers** for IPQ807x routers — instead of the out-of-tree
-`qca-nss-dp` / `qca-ssdk` driver pairing every other NSS build uses.
+OpenWrt with Qualcomm NSS hardware offload for IPQ807x and IPQ60xx (IPQ6018,
+IPQ6000, IPQ6010) routers, such as the Xiaomi AX3600, Redmi AX6, Linksys
+MX4200/MX4300/MX5300, Dynalink DL-WRX36, Linksys MR7350/MR7500 and GL.iNet
+GL-AX1800 (Flint) and GL-AXT1800 (Slate AX).
 
-NSS offloads NAT, routing, PPPoE, VLAN, L2 bridging, traffic shaping and Wi-Fi
-forwarding from the ARM cores onto the SoC's dedicated network hardware. New to
-the concept? Start with **[[NSS Offload Explained]]**.
+The NSS firmware runs on OpenWrt main's upstream `qca_edma`/`qca_ppe` ethernet
+and DSA drivers on kernel 6.18. Other NSS builds replace those with the
+out-of-tree `qca-nss-dp` and `qca-ssdk`. One glue module, `kmod-qca-ppe-nss`,
+connects the firmware to the upstream drivers.
 
-**Ready-to-flash images** for every IPQ807x device are at
-[Qualcommax_NSS_Builder → Releases](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder/releases/latest).
-They bring the offload up at boot, and `uci set nss.general.enabled='0'`
-returns the box to the plain host stack (see **[[Runtime Operation]]**).
+Offloaded: IPv4 NAT and IPv6 routing through ECM, PPPoE, 802.1Q VLAN, wired
+bridging, multicast snooping, SQM through the NSS qdiscs, and ath11k Wi-Fi.
+New to NSS? Start with [[NSS Offload Explained]].
 
-The integration was brought up on a Xiaomi AX3600 (IPQ8071A, 512 MB) without
-serial-console access; the firmware data plane attaches to the mainline drivers
-through one small glue module (`kmod-qca-ppe-nss`). As far as we know it is the
-first NSS stack to keep the upstream ethernet drivers. Figures and behaviors on
-these pages are from measurement on hardware.
+## Images
+
+Prebuilt sysupgrade images are on the
+[Qualcommax_NSS_Builder releases](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder/releases)
+page: 41 IPQ807x boards and 24 IPQ60xx boards, in an `edma-nss` release and an
+`edma-nss-mesh` release (802.11s mesh offload on the 11.4 firmware). The board
+list is on [[Hardware Support]].
+
+The offload comes up at boot. `uci set nss.general.enabled='0'; uci commit nss`
+keeps the router on the plain host stack from the next boot on (see
+[[Runtime Operation]]).
+
+The Xiaomi AX3600 is the validation board. IPQ60xx support is new and lightly
+tested: the maintainer has no IPQ60xx hardware, and reports are welcome.
 
 ## Repositories
 
 | Repo | Branch | Contents |
 |---|---|---|
-| [openwrt-nss-edma](https://github.com/JuliusBairaktaris/openwrt-nss-edma) | `nss-edma-rework` | OpenWrt tree: rebases directly onto openwrt/main (upstream `qca_edma`/`qca_ppe`, merged via PR #22381) + the integration series (kernel patches, the `kmod-qca-ppe-nss` glue, device tree) |
-| [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) | `edma-nss` | Package feed: `qca-nss-drv`, `qca-nss-ecm`, `qca-nss-clients` (qdisc/igs/pppoe/bridge-mgr), `qca-mcs`, `nss-firmware`, `sqm-scripts-nss` |
-| [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | `main` | GitHub-Actions image builder that wires the two repos together and publishes an image for every IPQ807x device |
+| [openwrt-nss-edma](https://github.com/JuliusBairaktaris/openwrt-nss-edma) | `nss-edma-rework` | openwrt/main plus the NSS series: `qca_edma`/`qca_ppe` changes, the `kmod-qca-ppe-nss` glue, NSS device tree nodes, kernel patches, runtime tools |
+| [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) | `edma-nss` | Feed: `qca-nss-drv`, `qca-nss-ecm`, `qca-nss-clients` (qdisc, igs, pppoe, bridge-mgr, vlan-mgr), `qca-mcs`, `nss-firmware`, `sqm-scripts-nss` |
+| [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | `main` | GitHub Actions builder that publishes the images |
 
 ## Measured results
 
 AX3600, `NSS.FW.12.5-210-HK.R`, kernel 6.18:
 
-| Workload | Host path | NSS offloaded |
+| Workload | Host path | NSS offload |
 |---|---|---|
-| NAT + PPPoE routing @ ~310 Mbit/s | ~42 % of one core (softirq) | **99.7 % CPU idle** |
-| SQM shaping @ 295 Mbit ingress | CPU-bound | **270 Mbit goodput, ~99.9 % idle** |
-| RTT under shaped load | bufferbloat | **5.9 ms avg / 7.1 ms max (vs 6.0/6.3 idle)** |
-| Wi-Fi data path | ath11k on the CPU | **wifili on the NSS cores** |
-
-ECM accelerates IPv4 NAT and IPv6 routing (including PPPoE-over-VLAN); wired
-LAN bridging, same-subnet multicast and both Wi-Fi radios run on the NSS data
-path; multi-hour production soaks ran with all four switch ports offloaded, no
-leaks or stalls.
+| NAT + PPPoE at ~310 Mbit/s | ~42 % of one core (softirq) | 99.7 % CPU idle |
+| SQM at 295 Mbit/s ingress | CPU-bound | 270 Mbit/s goodput, ~99.9 % idle |
+| RTT under shaped load | bufferbloat | 5.9 ms avg / 7.1 ms max (6.0 / 6.3 idle) |
+| Wi-Fi data path | ath11k on the CPU | wifili on the NSS cores |
 
 ## Pages
 
-- **[[NSS Offload Explained]]** — what NSS offload is, from the ground up.
-  Read this first if the terms above are unfamiliar.
-- **[[Architecture]]** — how the firmware data plane coexists with the upstream
-  EDMA driver: the shared EDMA block, the firmware's RX takeover, the glue
-  module, and the VSI model.
-- **[[Firmware and Source Pins]]** — which firmware exists, which host sources
-  pair with it, and the reasoning behind each pin.
-- **[[Runtime Operation]]** — the bring-up sequence, ECM, the diagnostics
-  toolbox, and the rules that keep a remote device reachable.
-- **[[SQM and Shaping]]** — the NSS qdiscs, `nss-edma.qos`, and the firmware
-  shaping behaviors verified at the firmware level.
-- **[[Diagnosing a Wedged Port]]** — a port that is link-up and passing nothing:
-  what to capture before rebooting, and what each reading means.
-- **[[Hardware Support]]** — device coverage, port/interface numbering, memory
-  profiles.
-- **[[Development and Testing]]** — build notes, the sysupgrade-only test
-  methodology, and the build landmines.
-- **[[Limitations and Roadmap]]** — what is deliberately not offloaded, what is
-  deferred, and findings relevant to upstream.
-
-## Status
-
-The wired data plane is complete and validated on the AX3600: firmware path on
-all physical ports, ECM connection offload (NAT, PPPoE, VLAN), hardware bridge
-offload, NSS SQM, and ath11k Wi-Fi offload on both radios. The image boots with
-host-mode Wi-Fi and host-only forwarding; `nss-up` moves everything onto the
-NSS data path at runtime, and a reboot returns to the stock stack. Other
-IPQ807x-family boards carry the device-tree nodes and the same drivers but are
-not yet hardware-tested.
+- [[NSS Offload Explained]]: what NSS offload is.
+- [[Architecture]]: how the firmware shares the EDMA and PPE with the upstream
+  drivers.
+- [[Runtime Operation]]: bring-up, ECM, Wi-Fi, diagnostics.
+- [[SQM and Shaping]]: the NSS qdiscs, `nss-edma.qos`, the DSCP fast lane.
+- [[Hardware Support]]: boards, image groups, memory profiles, port numbering.
+- [[Firmware and Source Pins]]: firmware versions and host source pins.
+- [[Limitations and Roadmap]]: what is not offloaded, and known limits.
+- [[Development and Testing]]: building and testing without a serial console.
+- [[Diagnosing a Wedged Port]]: a port that is up and passes nothing.

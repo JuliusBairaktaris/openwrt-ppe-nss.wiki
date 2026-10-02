@@ -1,46 +1,32 @@
 # Diagnosing a Wedged Port
 
-A *wedged* port carries no traffic while every status the system reports looks
-healthy: the cable is in, `Link is Up - 1Gbps/Full` is in the log, the carrier
-is `1`, and nothing is logged when the traffic stops. WAN is the painful case —
-DNS stops resolving, `pppd` loops on `Timeout waiting for PADO packets`, and
-restarting the network changes nothing — but any port can do it.
+A wedged port passes no traffic while everything looks healthy: the cable is
+in, the log shows `Link is Up - 1Gbps/Full`, carrier is `1`, and nothing is
+logged when traffic stops. On the WAN, DNS fails, `pppd` repeats
+`Timeout waiting for PADO packets`, and a network restart does not help. Any
+port can wedge.
 
-This page is the runbook: what to look at, in what order, and what each reading
-means. It is deliberately biased toward **capturing evidence before recovering**,
-because most wedges are cleared by a reboot and a reboot destroys everything
-that would have explained them.
+## Capture before rebooting
 
-## First: do not reboot
+A reboot clears almost every wedge and destroys the evidence. Take the
+readings below first; they take under a minute. If you need the connection
+back at once, take at least the [snapshot](#snapshot). Every command here is
+read-only unless stated otherwise.
 
-A reboot fixes almost every wedge and teaches you nothing. A wedged box is rare
-and worth more intact than working, so collect the readings below first — they
-take under a minute — and only then recover. If the box is someone's only
-internet connection, capture at minimum the [one-shot snapshot](#one-shot-snapshot)
-before you reboot.
+## Is it a wedge?
 
-Nothing on this page changes the datapath; every command is read-only unless it
-says otherwise.
-
-## Is it actually a wedge?
-
-A wedge means **the port is up and passing nothing**. Check that first, because
-a down link, a dead PPPoE session and an upstream outage all look like "no
-internet" and none of them are this.
+A wedge means the link is up and nothing passes. A down link, a dead PPPoE
+session or an ISP outage is not a wedge.
 
 ```sh
-ip -br link                       # carrier state per port
+ip -br link
 ethtool <port> | grep -i 'link detected\|speed'
 logread | grep -iE 'link is (up|down)'
 ```
 
-If the link is genuinely down, this page does not apply — that is a cable, PHY
-or negotiation problem. If the link is **up** and traffic still does not flow,
-continue.
+If the link is down, it is a cable, PHY or negotiation problem.
 
-## One-shot snapshot
-
-Run this and keep the output; it contains every discriminator used below.
+## Snapshot
 
 ```sh
 {
@@ -59,151 +45,128 @@ Run this and keep the output; it contains every discriminator used below.
 } > /tmp/wedge.txt 2>&1
 ```
 
-The TDM dump is the switch's scheduler timetable. It is fixed at boot and never
-changes afterwards, so it does not describe the wedge — it identifies which
-scheduler behaviour your build has. Do not try to read it; just include it.
+The TDM dump is the switch scheduler table. It is set at boot and identifies
+the scheduler configuration of the build; include it as is.
+`nss-wedge-watch -1` writes a fuller capture to `/root/auto-recovery/`,
+including a diff against the PPE register baseline `nss-up` saved at boot.
+To catch a wedge that comes back, run `nss-wedge-watch &`: it captures
+automatically when a link-up port stops transmitting while the host still
+feeds it.
 
-Take this capture *before* rebooting: a wedge is intermittent, and a reboot is
-the one action that destroys the evidence. If the datapath was dead long enough
-for the recovery service to fire, a fuller capture is already on flash in
-`/root/auto-recovery/<timestamp>/` — take that too.
+## Reading nss-status -l2
 
-## The four signatures
-
-`nss-status -l2` is the fastest way to localise a wedge. It prints one row per
-offloaded port:
+One row per offloaded port:
 
 ```
-  port   ifn  car  inj  vsi  vsi_bmp       host->fw  hostbusy   fw->host  wire->fw  fw->wire
-  wan    2    1    1    5    0x05050505        2001         0       1909     35382     19946
+  port   ifn  car  inj  fwl  vsi  vsi_bmp      host->fw  hostbusy  hostdrop     fw->host     wire->fw     fw->wire
+  wan    2    1    1    1    5    0x05050505       2001         0         0         1909        35382        19946
 ```
 
-Read it as a pipeline: the host hands frames to the firmware (`host->fw`), the
-firmware puts them on the wire (`fw->wire`), and the reverse for receive. Where
-the counters stop advancing tells you which stage failed.
+The host hands frames to the firmware (`host->fw`), the firmware sends them
+to the wire (`fw->wire`), and the reverse for receive. The counter that stops
+moving names the failed stage.
 
-### 1. `car=1` but the qdisc tree has no leaf — the port transmits nothing
+### 1. Qdisc tree without a leaf: the port sends nothing
 
-**By far the most common cause, and the one that survives a network restart.**
-Check the shaper tree:
+The most common cause, and it survives a network restart.
 
 ```sh
 tc qdisc show dev <port>
 ```
 
-A healthy NSS tree always has a leaf below the root:
+A healthy tree has a leaf under the root:
 
 ```
-qdisc nsstbl 1: root ...          <- root shaper
-qdisc nssprio 2: parent 1: ...    <- band split (fast lane builds)
+qdisc nsstbl 1: root ...
+qdisc nssprio 2: parent 1: ...
 qdisc nsspfifo 100: parent 2:1 ...
-qdisc nssfq_codel 10: parent 2:2 ... set_default    <- the leaf that matters
+qdisc nssfq_codel 10: parent 2:2 ... set_default
 ```
 
-If you see **only** the `nsstbl` root with nothing under it, that is the wedge.
-An NSS qdisc with no `set_default` leaf transmits **zero packets — including
-ARP**, so the port goes completely silent while every status stays green. This
-arises when SQM's shaper setup fails partway: the root is installed before the
-leaves, so a failed leaf leaves a half-built tree behind.
-
-Recovery — remove the broken tree, then let SQM rebuild it:
+If only the `nsstbl` root is there, that is the wedge. An NSS qdisc without a
+`set_default` leaf sends nothing, including ARP. It happens when SQM setup
+fails after installing the root. Recovery:
 
 ```sh
-tc qdisc del dev <port> root      # port starts passing traffic immediately
-/etc/init.d/sqm restart           # rebuild the shaper properly
+tc qdisc del dev <port> root      # traffic resumes at once
+/etc/init.d/sqm restart
 ```
 
-If the port comes back the moment the root is deleted, this was your cause.
-Check `logread | grep -i sqm` for the setup failure that produced it.
+Then check `logread | grep -i sqm` for the setup failure.
 
-### 2. `inj=0` — host traffic is dropped before the firmware
+### 2. `inj=0`: host traffic dropped before the firmware
 
-`inj` is the port's injection grant. While a port is mid-transition the conduit
-deliberately drops host frames, and the grant is restored once link-up
-completes. A port that is `car=1` but stuck at `inj=0` never got its grant back,
-so everything the router itself sends — ARP, DHCP, DNS, PPPoE discovery — is
-discarded before it reaches the firmware, while flows the firmware forwards on
-its own keep working.
-
-```sh
-grep 'if_num' /sys/kernel/debug/qca-ppe-nss/status
-```
-
-Recovery is a link transition, which re-runs the grant:
+During a port transition host frames are dropped, and injection is granted
+again when link-up completes. A port at `car=1` stuck at `inj=0` never got the
+grant back: everything the router itself sends (ARP, DHCP, DNS, PPPoE
+discovery) is dropped, while firmware-forwarded flows keep working.
+`inj=0` in the first seconds after boot is normal. Recovery:
 
 ```sh
 ip link set <port> down; sleep 2; ip link set <port> up
 ```
 
-Transient `inj=0` during the first seconds after boot is normal.
+### 3. `fwl=0`: the firmware was told the link is down
 
-### 3. `hostbusy` climbing — the firmware stopped draining the host ring
+The host last sent the firmware a link-down for this port, so the firmware
+does not transmit on it. A link bounce resends the link state.
 
-`hostbusy` counts frames the firmware refused to accept. A steadily climbing
-value with `host->fw` flat means the host-to-firmware ring is full and not
-draining: the firmware is alive enough to refuse work but not to do it. This is
-a firmware-side stall; no host-side command clears it, and a reboot is the only
-known recovery. Capture everything before you do — this signature is the least
-understood of the four.
+### 4. `hostbusy` rising: the firmware stopped draining the host ring
 
-### 4. `host->fw` climbing but `fw->wire` flat — frames die past the firmware
+`hostbusy` counts frames the firmware refused. Rising `hostbusy` with flat
+`host->fw` means the host-to-firmware ring is full. No host command clears it;
+only a reboot is known to work. Capture everything first: this is the least
+understood case.
 
-The host is successfully handing frames over and they are not reaching the wire.
-Check the flood masks in the same row: `vsi_bmp` should be non-zero (each byte
-holds a port bitmap). An emptied `vsi_bmp` means the port was dropped from its
-own flood masks, which silently black-holes broadcast — ARP and PPPoE discovery
-included — while established unicast flows continue.
+### 5. `hostdrop` rising: nss-drv refused the frames
 
-Also worth reading here, since the MAC counters come from hardware and do not
-lie the way `/proc/net/dev` does for offloaded flows:
+`qca-nss-drv` dropped the frames before the firmware saw them. `host->fw`
+still counts them as sent, so read this column.
+
+### 6. `host->fw` rising, `fw->wire` flat: frames die past the firmware
+
+Check `vsi_bmp` in the same row. Each byte is a port bitmap and it should be
+non-zero. An empty `vsi_bmp` means the port dropped out of its own flood
+masks, which drops broadcast (ARP, PPPoE discovery) while established unicast
+continues.
+
+The MAC counters come from hardware:
 
 ```sh
 ethtool -S <port> | grep -iE 'tx_(uni|broad|byte)|rx_(uni|broad|byte)'
 ```
 
-Take two samples a few seconds apart. If the MAC transmit counters advance while
-the peer sees nothing, the problem is past the MAC (wire, PHY, link partner). If
-they stay frozen, the frames never left the switch fabric.
+Take two samples a few seconds apart. If MAC TX advances and the peer sees
+nothing, the problem is past the MAC (cable, PHY, link partner). If it is
+frozen, frames never left the switch.
 
-## If the port still will not pass traffic
+## Recovery steps
 
-In escalating order, capturing between steps:
+In order, capturing between steps:
 
-1. **Bounce the link** — clears a stuck injection grant and re-syncs a lane that
-   lost alignment:
-   `ip link set <port> down; sleep 2; ip link set <port> up`
-2. **Remove the shaper** — clears a half-built qdisc tree:
-   `tc qdisc del dev <port> root`
-3. **Restart SQM** — rebuilds the tree from configuration:
-   `/etc/init.d/sqm restart`
-4. **Reboot.** Everything above failed, so the state lives in the firmware and
-   only a fresh firmware boot clears it. Make sure you have the snapshot first.
+1. Bounce the link: `ip link set <port> down; sleep 2; ip link set <port> up`
+2. Remove the shaper: `tc qdisc del dev <port> root`
+3. Restart SQM: `/etc/init.d/sqm restart`
+4. Reboot.
 
-Which step worked is itself the most valuable diagnostic: a port that returns on
-a link bounce failed differently from one that needs a full reboot. Note it.
+Note which step worked; it separates the causes above.
 
 ## Reporting a wedge
 
-A wedge is intermittent, so a report is only actionable with state captured
-*while the port is still dead*. Five things:
+1. `/tmp/wedge.txt`, taken before any recovery, and any capture in
+   `/root/auto-recovery/`.
+2. Which recovery step worked.
+3. Whether any port logged `Link is Down` or `Link is Up` in the minute before
+   the wedge. "No" is as useful as "yes".
+4. The build: tree and commit, or the release name.
+5. Uptime, the traffic at the time, `uci get nss.general.enabled`, and
+   `uci get sqm.wan.enabled` with the rates.
 
-1. **`/tmp/wedge.txt`** from the snapshot above, taken before any recovery.
-2. **Which recovery step worked** — link bounce, shaper delete, SQM restart, or
-   only a reboot.
-3. **Was there a link event just before it died?** Look in the `dmesg` part of
-   the snapshot for a `Link is Down` or `Link is Up` on *any* port in the minute
-   before. "No" is as useful as "yes" — they point at different faults, and this
-   is the single most valuable line in a report.
-4. **Which build** — the tree and commit you built from. Different trees do not
-   share this driver, so this decides which code you are running at all.
-5. **What was running** — uptime, the traffic at the time, plus
-   `uci get nss.general.enabled` and `uci get sqm.wan.enabled` with your rates.
-
-If you can only manage two, send 1 and 3.
+If you can send only two, send 1 and 3.
 
 ## Related
 
-- [[Runtime Operation]] — arming NSS, the recovery service, reading `nss-status`
-- [[SQM and Shaping]] — how the shaper tree is built and why it sits on the physical port
-- [[Architecture]] — the host/firmware split and per-port datapath ownership
-- [[Limitations and Roadmap]] — known unresolved failure modes
+- [[Runtime Operation]]: arming, `nss-status`, `nss-wedge-watch`
+- [[SQM and Shaping]]: how the shaper tree is built
+- [[Architecture]]: per-port datapath ownership
+- [[Limitations and Roadmap]]: known limits

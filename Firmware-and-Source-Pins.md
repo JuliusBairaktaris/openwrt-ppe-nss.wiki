@@ -1,102 +1,96 @@
 # Firmware and Source Pins
 
-Which NSS firmware exists for IPQ807x, which host sources pair with it, and the
-reasoning behind every pin in the
-[nss-packages](https://github.com/JuliusBairaktaris/nss-packages) feed. The
-"newest" claims were verified against the maintained branches; re-verify
-before bumping anything.
+Which NSS firmware is used, which host sources pair with it, and why, for the
+[nss-packages](https://github.com/JuliusBairaktaris/nss-packages) feed.
+Re-check the upstream state before bumping anything.
 
-## The firmware landscape
+## Firmware
 
-NSS firmware is proprietary and shipped only inside Qualcomm SPF (QSDK)
-releases. Publicly available IPQ807x blobs:
+NSS firmware is a proprietary binary shipped in Qualcomm SPF (QSDK) releases.
+Public sources:
 
-| Source | Newest release | Newest IPQ807x firmware |
+| Source | Newest release | Newest firmware |
 |---|---|---|
-| [quic/qca-sdk-nss-fw](https://github.com/quic/qca-sdk-nss-fw) (official) | SPF 12.0 (2022) | `NSS.FW.12.1-022-HK.R` |
-| [qosmio/qca-sdk-nss-fw](https://github.com/qosmio/qca-sdk-nss-fw) (fork, adds SPF 12.1–12.5) | SPF 12.5 ED1 (2024) | **`NSS.FW.12.5-210-HK.R`** |
+| [quic/qca-sdk-nss-fw](https://github.com/quic/qca-sdk-nss-fw) (official) | SPF 12.0 (2022) | `NSS.FW.12.1-022` |
+| [qosmio/qca-sdk-nss-fw](https://github.com/qosmio/qca-sdk-nss-fw) (adds SPF 12.1-12.5) | SPF 12.5 ED1 (2024) | `NSS.FW.12.5-210` |
 
-`NSS.FW.12.5-210` is the newest NSS firmware that exists publicly for IPQ807x.
-A GitHub-wide search finds no `NSS.FW.13*`, no 12.5 build newer than 210, and no
-firmware from the newer `win.*` release trains. The suffix decodes as `HK` =
-Hawkeye (IPQ807x), `CP` = Cypress (IPQ60xx), `MP` = Maple (IPQ50xx); `.R` =
+`NSS.FW.12.5-210` is the newest public NSS firmware. No `NSS.FW.13*` and no
+12.5 build newer than 210 is published. The suffix names the SoC: `HK`
+(Hawkeye, IPQ807x), `CP` (Cypress, IPQ60xx), `MP` (Maple, IPQ50xx). `.R` is
 retail.
 
-The same firmware tarball also carries **`NSS.HK.11.4.0.5-6-R`**, selectable
-with `NSS_FIRMWARE_VERSION_11_4`. It is the last firmware line with 802.11s
-mesh support (`ATH11K_NSS_MESH_SUPPORT` requires it; CodeLinaro's QSDK feed
-pins confirm 11.4.0.5 release 6 as the terminal 11.x build) and the trade-off
-SQM works there with the same script (the qdisc module selects the 11.4
-statistics format at build time) — see [[Limitations and Roadmap]].
+The `nss-firmware` package installs, per subtarget:
 
-## The host-source landscape (CodeLinaro)
+| Subtarget | Firmware | Files |
+|---|---|---|
+| ipq807x | `NSS.FW.12.5-210-HK.R` | `qca-nss0-retail.bin`, `qca-nss1-retail.bin` |
+| ipq60xx | `NSS.FW.12.5-210-CP.R` | `qca-nss0-retail.bin` |
 
-Qualcomm's open-source host components live on
-[git.codelinaro.org](https://git.codelinaro.org/clo/qsdk), one branch per
-release train:
+`NSS_FIRMWARE_VERSION_11_4` selects 11.4.0.5 release 6 from the same tarball
+instead. It is the last firmware line that accepts 802.11s mesh interfaces;
+`ATH11K_NSS_MESH_SUPPORT` requires it, and the `edma-nss-mesh` images use it.
+CodeLinaro's QSDK feed pins list 11.4.0.5 release 6 as the last 11.x build.
+SQM works on 11.4 with the same script; see [[Limitations and Roadmap]].
 
-- `NHSS.QSDK.12.5.x` — pairs with the published 12.5 firmware. **Frozen**:
-  nss-drv's last 12.5 commit is April 2024.
-- `NHSS.QSDK.13.0.x` — SPF 13.0 train; no public firmware.
-- `win.nss.1.1` → `NHSS.QSDK.14.0.r8` — the actively maintained line.
-  `NHSS.QSDK.14.0.r8` is what drv/mcs/ecm pin today. Both still carry the
-  IPQ807x HAL, but the matching firmware was never published, and QSDK 14.0
-  dropped Hawkeye firmware entirely (drivers advance, firmware stays 12.5-210).
+## Host sources (CodeLinaro)
+
+Qualcomm's open-source host components are on
+[git.codelinaro.org/clo/qsdk](https://git.codelinaro.org/clo/qsdk), one branch
+per release train:
+
+- `NHSS.QSDK.12.5.x`: pairs with the 12.5 firmware. Frozen; nss-drv's last
+  12.5 commit is from April 2024.
+- `NHSS.QSDK.13.0.x`: SPF 13.0; no public firmware.
+- `NHSS.QSDK.14.0`: the maintained line. It still carries the IPQ807x and
+  IPQ60xx HAL, but no matching firmware was published.
 
 ## Why a 14.0 host stack runs 12.5 firmware
 
-The release-coherent choice ("12.5 host sources for 12.5 firmware") was tried
-first and rejected on evidence:
-
-- The 12.5 host branches predate kernel-API changes the maintained line
-  absorbed upstream. Concretely, 12.5-era `nss_core.c` still uses
-  `SKBTX_DEV_ZEROCOPY` (removed from modern kernels); `win.nss.1.1` fixed that
-  in the vendor tree. Each such gap on a frozen branch becomes a local patch
-  this project would own forever.
-- The mixed pairing — a maintained host stack driving 12.5-210 firmware — is
-  what this stack was brought up and production-soaked on, and the same pairing
-  the wider community NSS builds (qosmio) ship. The host/firmware wire interface
-  is exercised constantly at runtime; it is verified, not assumed.
+- The 12.5 host branches predate kernel API changes that the 14.0 line
+  absorbed. For example, 12.5 `nss_core.c` still uses `SKBTX_DEV_ZEROCOPY`,
+  which modern kernels removed. Each such gap would be a local patch carried
+  indefinitely.
+- 14.0 host sources with 12.5-210 firmware is the pairing this stack was
+  brought up and soaked on, and the one qosmio's builds use.
 
 ## Feed pins
 
-| Package | Repo | Pin | Rationale |
+The sources are fetched from a
+[release mirror](https://github.com/JuliusBairaktaris/nss-packages/releases/tag/nss-source-tarballs)
+of `git archive` tarballs, so downloads are deterministic and hash-checked.
+
+| Package | Repo | Pin | Notes |
 |---|---|---|---|
-| `qca-nss-drv` | clo/qsdk/oss/lklm/nss-drv | `d7ef98b1d3d3` | Tip of `NHSS.QSDK.14.0.r8`. `exports/` ABI to the EDMA glue unchanged by the migration. |
-| `qca-nss-ecm` | clo/qsdk/oss/lklm/qca-nss-ecm | `b6af8ffbd52b` | Tip of `NHSS.QSDK.14.0.r8`; most recent ECM in existence, NSS front end fully retained. |
-| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` | No 14.0 (or `win.nss.1.1`) clients branch exists; this `NHSS.QSDK.12.5.5` commit is the newest on any maintained branch. |
-| `qca-mcs` | clo/qsdk/oss/lklm/qca-mcs | `063a4679ed22` | Tip of `NHSS.QSDK.14.0.r8`. IGMP/MLD snooping; the `mc_api` ABI to ECM is unchanged from the 12.5 line. |
-| `nss-firmware` | qosmio/qca-sdk-nss-fw | 12.5 Release 210 | Newest published firmware; 14.0 dropped Hawkeye firmware, so 12.5-210 stays. |
+| `qca-nss-drv` | clo/qsdk/oss/lklm/nss-drv | `d7ef98b1d3d3` | tag `NHSS.QSDK.14.0.r9-00025-O`; unchanged since r8-00008-O |
+| `qca-nss-ecm` | clo/qsdk/oss/lklm/qca-nss-ecm | `5997ffd40dee` | tag `NHSS.QSDK.14.0.r9-00040-O` |
+| `qca-nss-clients` | clo/qsdk/oss/lklm/nss-clients | `51be82d` | `NHSS.QSDK.12.5.5`; no newer clients branch exists |
+| `qca-mcs` | clo/qsdk/oss/lklm/qca-mcs | `063a4679ed22` | tag `NHSS.QSDK.14.0.r9-00025-O`; `mc_api` to ECM unchanged from 12.5 |
+| `nss-firmware` | qosmio/qca-sdk-nss-fw | 12.5 release 210 (11.4.0.5 release 6 for mesh) | newest public firmware |
 
-A full per-package staleness audit and the executed QSDK-14.0.r8 migration
-record back these pins (`docs/pin-audit.md`,
-`docs/qsdk14-migration-assessment.md` in the project's development tree).
-
-When bumping a pin: check the release tips on CodeLinaro
-(`git ls-remote <repo> 'NHSS.QSDK.14.*'`), re-verify the firmware situation, and
-expect to re-run hardware validation — the wire interface is the contract.
+To bump a pin, list the tags on CodeLinaro
+(`git ls-remote <repo> 'NHSS.QSDK.14.*'`), re-check the firmware situation,
+and re-run hardware validation.
 
 ## Memory profiles
 
 `qca-nss-drv` sizes its buffer pools by a build-time profile (a `Config.in`
 choice in the feed):
 
-- `NSS_MEM_PROFILE_HIGH` — 1 GB boards. **The ipq807x default.**
-- `NSS_MEM_PROFILE_MEDIUM` — 512 MB boards (AX3600 and friends). MEDIUM pbuf
-  pools are 9984 + 1736 buffers; SQM queue limits are capped accordingly (see
-  [[SQM and Shaping]]).
-- `NSS_MEM_PROFILE_LOW` — 256 MB boards (untested here).
+- `NSS_MEM_PROFILE_HIGH`: 1 GB IPQ807x boards. Default on ipq807x.
+- `NSS_MEM_PROFILE_MEDIUM`: 512 MB boards, and IPQ60xx. Default on ipq60xx.
+  The pbuf pools are 9984 + 1736 buffers, and SQM queue limits are capped to
+  match (see [[SQM and Shaping]]).
+- `NSS_MEM_PROFILE_LOW`: 256 MB boards.
 
-The profile is per-image, not per-device: pick it to match the board the image
-targets. A 512 MB board running HIGH risks memory exhaustion under load. On
-MEDIUM, soak testing shows a small number of N2H payload-allocation failures and
-queue-0 drops under bursty load (hundreds out of tens of millions of packets) —
-burst-level pool pressure, with no measured effect on steady-state throughput.
+The profile applies to the whole image. HIGH on a 512 MB board risks running
+out of memory. On MEDIUM, bursty load produces a few N2H payload-allocation
+failures and queue-0 drops (hundreds per tens of millions of packets), with no
+measured effect on steady throughput.
 
 ## Feature switches
 
-The driver's `NSS_DRV_*_ENABLE` flags all default **off** (IPv4 is always on)
-and follow package selection: the PPPoE manager forces `NSS_DRV_PPPOE_ENABLE`,
-the qdisc forces `NSS_DRV_SHAPER_ENABLE` and `NSS_DRV_IGS_ENABLE`, ECM brings
-`IPV6`/`VIRT_IF`. Keeping unused firmware features off keeps firmware memory
-usage down — relevant on MEDIUM.
+The driver's `NSS_DRV_*_ENABLE` options default to off (IPv4 is always on) and
+follow package selection: the PPPoE manager selects `NSS_DRV_PPPOE_ENABLE`,
+the qdisc selects `NSS_DRV_SHAPER_ENABLE` and `NSS_DRV_IGS_ENABLE`, ECM selects
+`IPV6`, `VIRT_IF` and `PPPOE`. Unused firmware features stay off, which saves firmware
+memory.

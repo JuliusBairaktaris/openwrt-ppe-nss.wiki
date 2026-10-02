@@ -1,25 +1,23 @@
 # Development and Testing
 
-Build specifics, the no-serial-console test methodology this project was
-developed with, and the landmines that cost real debugging time.
+Building, testing without a serial console, and checking that offload works.
 
 ## Building
 
-The easiest path is the
-[Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder):
-its `edma-nss` config already wires the `nss-packages` feed in, so there is
-nothing to add by hand.
+The [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder)
+wires the feed in and builds every image group. Its README has the local
+build steps; `devices/common/config` plus one `devices/<group>/config` is a
+complete `.config`.
 
-To build by hand, add the feed to `feeds.conf`:
+By hand, add the feed to `feeds.conf`:
 
 ```
-# feeds.conf
 src-git nss https://github.com/JuliusBairaktaris/nss-packages.git;edma-nss
-# or a local checkout:
-#   src-link nss /path/to/nss-packages      # branch edma-nss
+# or a local checkout on branch edma-nss:
+#   src-link nss /path/to/nss-packages
 ```
 
-Minimum NSS config on top of a normal ipq807x build:
+Minimum NSS config on top of an ipq807x or ipq60xx build:
 
 ```
 CONFIG_PACKAGE_kmod-qca-nss-drv=y
@@ -28,145 +26,115 @@ CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y     # PPPoE offload
 CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc=y     # NSS qdiscs for SQM
 CONFIG_PACKAGE_kmod-qca-nss-drv-igs=y
 CONFIG_PACKAGE_sqm-scripts-nss=y
+CONFIG_PACKAGE_nss-tools=y                  # nss service, nss-up, nss-status
 CONFIG_NSS_FIRMWARE_VERSION_12_5=y
-CONFIG_NSS_MEM_PROFILE_MEDIUM=y             # 512 MB boards
+CONFIG_NSS_MEM_PROFILE_MEDIUM=y             # 512 MB boards and ipq60xx
 ```
 
-`nss-firmware` follows `kmod-qca-nss-drv` automatically. The vendor code is not
-warning-clean: OpenWrt main sets `CONFIG_KERNEL_WERROR`, which leaks `-Werror`
-into external modules, so the NSS packages build with `-Wno-error` (documented
-in each Makefile).
+`nss-firmware` follows `kmod-qca-nss-drv`. OpenWrt main sets
+`CONFIG_KERNEL_WERROR`, which reaches external modules; the NSS packages
+build with `-Wno-error`.
 
-## Build landmines
+The branches are rebased regularly. Update with `git fetch` and
+`git reset --hard origin/nss-edma-rework`, and remove `feeds/nss` and
+`package/feeds/nss` before `./scripts/feeds update -a`, because
+`feeds update` fails quietly on a rewritten feed branch.
 
-- **`sk_buff` layout changes force a full kmod rebuild.** Kernel patch 0969
-  adds a bitfield to `struct sk_buff`. If that patch (or anything touching
-  skbuff layout) changes, wipe the target `build_dir` and `staging_dir` —
-  incremental builds happily link kmods against stale layouts and the result
-  misbehaves at runtime.
-- **Hand-written patches are forbidden.** Generate patches with git/quilt and
-  verify by application (`make package/X/prepare` / `quilt push`). A hand-typed
-  hunk with a malformed offset cost a build day.
-- **WSL2 only:** a leaked Windows PATH breaks `find -execdir` inside the kernel
-  build. Sanitize PATH for every build
-  (`export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`)
-  and build on a real ext4 filesystem, never on `/mnt/c`.
-- **`DISTRIB_REVISION` is the git HEAD at build time.** Building with
-  uncommitted changes produces an image that *reports* the old revision. When in
-  doubt, identify an image by symbols (`/proc/kallsyms` markers), not by the
-  revision string.
+## Build pitfalls
 
-## Test methodology (no serial console)
+- Kernel patch 0969 adds a bitfield to `struct sk_buff`. After changing it, or
+  anything else in the skbuff layout, wipe the target `build_dir` and
+  `staging_dir`. Incremental builds link kmods against the old layout.
+- Generate patches with git or quilt and check them by applying
+  (`make package/X/prepare`, `quilt push`). Do not edit hunks by hand.
+- On WSL2, a Windows PATH breaks `find -execdir` in the kernel build. Build
+  with `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+  on ext4, never on `/mnt/c`.
+- `DISTRIB_REVISION` is the git HEAD at build time. An image built with
+  uncommitted changes reports the old revision.
 
-The entire bring-up was done **sysupgrade-only**: every image must boot with
-working EDMA networking by itself, and NSS is strictly runtime opt-in. The
-techniques that made that survivable:
+## Testing without a serial console
 
-- **pstore/ramoops is the crash console.** The DT reserves a ramoops region
-  (with console size, so the last kernel console survives a hard crash); the
-  `pstore-archive` init script copies `/sys/fs/pstore` to flash on every boot.
-  After any suspicious reboot, read the archive first.
-- **Dead-man's switch for risky experiments.** Run them detached, logs synced
-  to flash continuously, ending in `reboot -f` unless a barrier file exists:
-  `(experiment; sleep 1500; [ -f /tmp/keep ] || reboot -f) &`. `reboot -f`
-  works even with networking gone.
-- **ssh liveness is not a hang detector.** A firmware boot with unarmed ports
-  kills all wired RX while the SoC is healthy. Only synced logs + pstore
-  distinguish "network dead" from "SoC dead".
-- **Reachability without ICMP.** Client firewalls often drop echo: test
-  reachability via ARP (`ip neigh flush dev X; ping -c1 <ip>; ip neigh show
-  <ip>` → REACHABLE/STALE), not ping success.
-- **`tcpdump` on `pppoe-wan` silently matches nothing** (unsupported linktype
-  for BPF filters). Capture on the physical port or the ifb instead.
-- **Flash quirk:** sysupgrade's final reboot can hang after
-  `remoteproc: stopped q6v5_wcss`. The flash itself succeeded — a power cycle
-  boots the new image. Do not misread this as a failed upgrade.
-- **`/root` is not preserved by sysupgrade** unless listed in
-  `/etc/sysupgrade.conf`. Keep bring-up scripts there listed, or re-push them
-  after every flash.
+Every image boots with working EDMA networking, and NSS can be disabled from
+uci. Techniques:
+
+- pstore/ramoops is the crash console. The device tree reserves a ramoops
+  region with a console buffer; `pstore-archive` copies `/sys/fs/pstore` to
+  flash on every boot. Read it after any unexpected reboot.
+- Run risky tests detached, logs synced to flash, ending in a reboot unless
+  cancelled: `(experiment; sleep 1500; [ -f /tmp/keep ] || reboot -f) &`.
+- A dead ssh session does not mean the SoC hung. A firmware boot with unarmed
+  ports stops wired RX on a healthy SoC. Synced logs and pstore tell the two
+  apart.
+- Many clients drop ICMP. Test reachability with ARP:
+  `ip neigh flush dev X; ping -c1 <ip>; ip neigh show <ip>` (REACHABLE or
+  STALE).
+- `tcpdump` filters on `pppoe-wan` match nothing. Capture on the physical port
+  or the ifb.
+- sysupgrade's final reboot can hang after `remoteproc: stopped q6v5_wcss`.
+  The flash succeeded; a power cycle boots the new image.
+- `/root` is kept by sysupgrade only if listed in `/etc/sysupgrade.conf`.
 
 ## Debug surfaces
 
-| Surface | What it tells you |
+| Surface | Shows |
 |---|---|
-| `/sys/kernel/debug/qca-ppe-nss/status` | per-port attach state, `tx_redirect_pkts`, `rx_fw_pkts`, `tx_busy`, `rx_unexpected` |
-| `/sys/kernel/debug/qca-nss-drv/stats/n2h` | firmware↔host queue counters (`n2h_rx_pkts` climbing = fw path alive) |
+| `/sys/kernel/debug/qca-ppe-nss/status` | per-port state, `tx_redirect_pkts`, `rx_fw_pkts`, `tx_busy`, `rx_unexpected` |
+| `/sys/kernel/debug/qca-nss-drv/stats/n2h` | firmware-to-host counters (`n2h_rx_pkts` climbing: firmware path alive) |
 | `/sys/kernel/debug/ecm/` | per-flow acceleration state, `defunct_all`, front-end stats |
-| `tc -s qdisc show dev <wan>` / ifb | `nsstbl` overlimits prove the firmware shaper has authority |
-| `/sys/fs/pstore`, archived by init script | crash console of the previous boot |
-| `dmesg` at drv load | firmware version banner (e.g. `NSS.FW.12.5-210-HK.R`) |
+| `tc -s qdisc show dev <wan>` and the ifb | `nsstbl` overlimits: the firmware shaper is in control |
+| `/sys/fs/pstore` and its archive | crash console of the previous boot |
+| `dmesg` | firmware version banner |
 
-## Verifying offload is actually working
+## Checking that offload works
 
-To confirm forwarded traffic genuinely rides the firmware (not just that
-counters exist), use a **delta under a confirmed-traversing load**, not a static
-snapshot:
+Compare counters before and after ~25 s of sustained traffic that is known to
+cross the router (confirm the WAN counters move with it):
 
-1. **Pin a flow through the router.** On a split-routing test host only some
-   paths traverse the device — drive a sustained download over a path you know
-   hits the WAN (IPv6, or a DNAT/explicit route) and confirm the WAN counters
-   move with it.
-2. **Sample a window straddling the load.** Read counters, hold ~25 s under
-   load, read again. The offload signature:
-   - `pppoe_rx_bytes` (or the WAN port `rx_fw_pkts`) climbs by the transferred
-     volume — the bytes entered via the firmware;
-   - `n2h_n2h_data_byts` (firmware→**host** delivery) climbs by a tiny fraction
-     of that (host sees < 0.1 % of the bytes) — the rest was forwarded *inside*
-     the firmware;
-   - per-port glue `tx_redirect_pkts`/`rx_fw_pkts` stay nearly flat for the
-     accelerated flow (it bypasses the host redirect path entirely);
-   - host CPU stays ~idle: `/proc/stat` idle delta ≈ 100 % of the window ×
-     nproc, softirq delta near zero, `ksoftirqd` at 0 %.
+- `pppoe_rx_bytes`, or the WAN port's firmware counters, rise by the
+  transferred volume.
+- `n2h_n2h_data_byts` (firmware to host) rises by under 0.1 % of that.
+- The glue's `tx_redirect_pkts`/`rx_fw_pkts` stay nearly flat for the flow.
+- Host CPU stays idle: `/proc/stat` idle close to 100 % of the window times
+  the core count, softirq near zero.
+- `ecm_nss_ipv{4,6}/accelerated_count` is non-zero, with
+  `pending_accel_count` and `pending_decel_count` at 0.
 
-   `ecm_nss_ipv{4,6}/accelerated_count` should be non-zero with
-   `pending_accel_count`/`pending_decel_count` at 0.
-3. **Read the exception stats as by-design, not as leaks.** The big numbers in
-   `ecm/stats/ecm_v{4,6}_exception_stats` (`local_packets_ignored`,
-   `bcast_packet_ignored`, `not_ip_pppoe_packet`, `*_tcp_not_estab`/
-   `not_confirm`, fragments) are traffic a flow engine *cannot* accelerate
-   (router-local, BUM flooding, ARP/ND/L2, flow-setup first packets) — the
-   expected residual. Snooped multicast is not in this bucket: with `qca-mcs` +
-   `ECM_MULTICAST_ENABLE=y` it is replicated in PPE hardware, so
-   `mcast_feature_disabled` no longer fires.
-4. **Rule out a competing native engine.** Low host CPU only proves *NSS*
-   offload if nothing else is forwarding: confirm there is no nft flowtable
-   (`nft list ruleset | grep -i flowtable`),
-   `firewall.@defaults[0].flow_offloading{,_hw}` is unset, and
-   `ethtool -k <conduit>` shows `hw-tc-offload: off`.
-5. **Bridged (LAN↔LAN) offload.** For same-subnet traffic between two devices
-   on *different wired bridge ports*, the signature is the ingress port's glue
-   `rx_fw_pkts` staying **flat** under a sustained unicast load (firmware
-   bridges it) versus climbing one-per-frame (host software-bridging — the
-   bridge manager is not active for that port). A flood-ping between two LAN
-   hosts on different ports makes the difference unmistakable, and RTT drops
-   when it goes hardware.
+The large numbers in `ecm/stats/ecm_v{4,6}_exception_stats`
+(`local_packets_ignored`, `bcast_packet_ignored`, `not_ip_pppoe_packet`,
+`*_tcp_not_estab`, fragments) are traffic that cannot be accelerated. They
+are expected.
 
-**Reading PPE registers directly** (VSI / L3_VP tables, FDB) needs
-`CONFIG_KERNEL_DEVMEM=y`. On arm64 only an **`mmap`** of `/dev/mem` maps device
-MMIO — the `read()` path (busybox `devmem`, `dd if=/dev/mem`) returns nothing
-for register space. A small static `mmap`+`PROT_READ` helper cross-compiled
-with the target toolchain does the job. The VSI table is at
-`PPE_L2_BASE + 0x1800 + vsi*0x10`; the port→VSI map is the **`+4` word** of
-`PPE_L3_VP_PORT_TBL(port)` (bits 14:10 = VSI, bit 9 = valid); bridged wired
-ports read back the shared bridge VSI.
+Make sure nothing else is forwarding: no nft flowtable
+(`nft list ruleset | grep -i flowtable`),
+`firewall.@defaults[0].flow_offloading{,_hw}` unset, and
+`ethtool -k <conduit>` showing `hw-tc-offload: off`.
+
+Bridged LAN-to-LAN traffic between two wired ports is offloaded when the
+ingress port's `rx_fw_pkts` stays flat under load. If it climbs once per
+frame, the host is bridging. A flood ping between two hosts on different ports
+shows the difference, and RTT drops when the PPE bridges.
+
+PPE registers (VSI and L3_VP tables, FDB) can be read with busybox `devmem`,
+which needs `CONFIG_KERNEL_DEVMEM=y`. It maps `/dev/mem` with `mmap`; a plain
+`read()` such as `dd if=/dev/mem` returns nothing for register space. The VSI
+table is at `PPE_L2_BASE + 0x1800 + vsi * 0x10` (`0x3a061800` on IPQ807x).
+The port-to-VSI map is the `+4` word of `PPE_L3_VP_PORT_TBL(port)` (bits 14:10
+VSI, bit 9 valid); bridged ports read back the shared bridge VSI.
 
 ## Acceptance tests
 
-The integration was accepted through staged hardware tests; re-run the relevant
-ones after any significant change:
+Re-run the relevant ones after a significant change:
 
-1. **Firmware boot** — firmware boots with armed ports, `n2h_rx_pkts` climbing,
-   two consecutive clean boots, pstore clean.
-2. **Data plane** — 100 attach/detach cycles per port under traffic with zero
-   stuck cycles; `rmmod` with attached ports; no duplicate delivery (host rings
-   stay silent — zero duplicate ICMP sequence numbers).
-3. **All ports** — every physical port through the firmware path
-   simultaneously, including a PPPoE(+VLAN) uplink, with per-port RX verified by
-   cable hops; 15-minute soak; memory flat.
-4. **ECM** — accelerated bulk flow at line rate with CPU ~idle; ECM stop
-   returns flows to the software path; Wi-Fi clients unaffected.
-5. **SQM** — shaper authority at a tight rate; RTT-under-load at the production
-   rate; `sqm stop` clean; reboot-with-sqm-enabled boots safely (the guard
-   refuses, wired RX alive).
-6. **Soak** — multi-hour production traffic, then: counters sane (`tx_busy=0`,
-   `rx_unexpected=0`), memory flat, pstore empty.
+1. Firmware boot: armed ports, `n2h_rx_pkts` climbing, two clean boots in a
+   row, pstore empty.
+2. Data plane: 100 attach/detach cycles per port under traffic with none
+   stuck; `rmmod` with attached ports; no duplicate delivery.
+3. All ports: every port on the firmware path at once, including a PPPoE over
+   VLAN WAN, RX checked per port; 15-minute soak; memory flat.
+4. ECM: accelerated bulk flow at line rate with the CPU idle; stopping ECM
+   returns flows to the host path; Wi-Fi clients unaffected.
+5. SQM: shaping at a tight rate, RTT under load at the production rate,
+   `sqm stop` clean, reboot with SQM enabled safe.
+6. Soak: hours of real traffic, then `tx_busy=0`, `rx_unexpected=0`, memory
+   flat, pstore empty.
