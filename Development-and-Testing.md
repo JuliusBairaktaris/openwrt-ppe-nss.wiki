@@ -1,5 +1,8 @@
 # Development and Testing
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 Building, testing without a serial console, and checking that offload works.
 
 ## Building

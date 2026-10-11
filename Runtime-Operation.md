@@ -1,5 +1,8 @@
 # Runtime Operation
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 Bringing the NSS data plane up, running ECM, SQM and Wi-Fi on it, and the
 diagnostics shipped in the image. The constraints follow from
 [[Architecture]]: once the firmware boots, it takes over all wired RX.

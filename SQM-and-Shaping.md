@@ -1,5 +1,8 @@
 # SQM and Shaping
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 Traffic shaping on the NSS firmware: the kernel and iproute2 pieces, the
 `nss-edma.qos` SQM script, the DSCP fast lane, and measured behaviour. All of
 it works on both the 12.5 and the 11.4 (mesh) firmware with the same script;

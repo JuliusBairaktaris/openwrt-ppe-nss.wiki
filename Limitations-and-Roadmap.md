@@ -1,5 +1,8 @@
 # Limitations and Roadmap
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 What is not offloaded, known limits, and open work.
 
 ## Offload coverage

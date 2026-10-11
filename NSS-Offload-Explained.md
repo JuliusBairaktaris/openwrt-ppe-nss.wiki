@@ -1,5 +1,8 @@
 # NSS offload explained
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 What Qualcomm NSS hardware offload is, and how it works on OpenWrt for IPQ807x
 and IPQ60xx (IPQ6018) routers. No prior NSS knowledge is assumed. If you know
 ECM and the PPE already, go to [[Architecture]].

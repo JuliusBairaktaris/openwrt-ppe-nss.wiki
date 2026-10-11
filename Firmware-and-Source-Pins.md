@@ -1,5 +1,8 @@
 # Firmware and Source Pins
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 Which NSS firmware is used, which host sources pair with it, and why, for the
 [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) feed.
 Re-check the upstream state before bumping anything.

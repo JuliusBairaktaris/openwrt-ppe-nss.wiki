@@ -1,5 +1,8 @@
 # Architecture
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 How the NSS firmware data plane and OpenWrt main's upstream ethernet drivers
 share one SoC. Register-level facts on this page were measured on an IPQ8071A
 (Xiaomi AX3600) with `NSS.FW.12.5-210-HK.R`. IPQ6018 uses the same drivers and

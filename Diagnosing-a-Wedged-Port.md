@@ -1,5 +1,8 @@
 # Diagnosing a Wedged Port
 
+> [!NOTE]
+> **Archived.** This page describes the retired vendor NSS stack (`edma-nss` images, tag `archive/nss-edma-rework-final`). The default images are described in [[PPE and NSS Wi-Fi Offload]].
+
 A wedged port passes no traffic while everything looks healthy: the cable is
 in, the log shows `Link is Up - 1Gbps/Full`, carrier is `1`, and nothing is
 logged when traffic stops. On the WAN, DNS fails, `pppd` repeats
