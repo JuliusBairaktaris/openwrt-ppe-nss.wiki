@@ -104,8 +104,10 @@ are the tested settings.
 
 ## Mesh (802.11s)
 
-Mesh needs the `ppe-nss-mesh` images. They carry NSS firmware 11.4.0.5, the
-last firmware line that accepts a mesh interface. On these images a mesh
+Mesh needs NSS firmware 11.4.0.5, the last firmware line that accepts a mesh
+interface. The images carry it next to 12.5 and boot 12.5; switch with
+`uci set nss-wifi.general.firmware=11.4; uci commit nss-wifi; reboot`.
+On 11.4 a mesh
 interface is registered with the firmware as a mesh device. The firmware
 forwards mesh frames itself, and ath11k mirrors the mesh path table to it.
 

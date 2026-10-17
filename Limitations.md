@@ -26,12 +26,13 @@ These work, but the host CPU carries them:
 
 - The Wi-Fi data path is chosen once per boot. Changing
   `nss-wifi.general.offload` needs a reboot.
-- 802.11s mesh needs the 11.4 firmware (`ppe-nss-mesh` images). That
+- 802.11s mesh needs the 11.4 firmware (`nss-wifi.general.firmware=11.4`). That
   firmware line is closed: a bug inside it may never be fixed.
 - `hw_ppe.qos` shapes on the physical WAN port only. The switch does not
   know PPPoE or VLAN devices.
 - The images use their own kernel. Kernel modules from the official
-  OpenWrt feeds do not load; build the ones you need into the image.
+  OpenWrt feeds do not load; install them from the release's own feed
+  (`apk add kmod-<name>`), which is removed with the release.
 - There is no factory image. Install stock OpenWrt first.
 - `nss-status`, the NSS Offload page and the NSS QoS marking of the old
   edma-nss images are gone. See [[Wired Offload]], [[Wi-Fi Offload]] and

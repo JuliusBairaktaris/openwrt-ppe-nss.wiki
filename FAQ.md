@@ -5,7 +5,7 @@ Questions from the
 
 ### Are the edma-nss images still updated?
 
-No. Only `ppe-nss` and `ppe-nss-mesh` are built. The last `edma-nss`
+No. Only `ppe-nss` is built. The last `edma-nss`
 images stay on the releases page, and their sources are the
 `archive/nss-edma-rework-final` tag of this repo and the
 `archive/edma-nss-final` tag of the builder.
@@ -72,9 +72,10 @@ rather than an old config.
 
 ### Can I install kmods (zram, USB drivers and so on) with apk?
 
-No. The images use their own kernel, and the kmods in the official
-OpenWrt feeds do not match it. Build the modules into your own image, see
-[[Building]]. USB storage, TUN and WireGuard are already in the images.
+Yes. Each release publishes every kernel module built with its kernel, and
+the image points apk at that feed: `apk update && apk add kmod-<name>`.
+The kmods in the official OpenWrt feeds do not match the kernel. The
+[image picker](https://ppenss.github.io/) lists the modules of each release.
 
 ### Where do I set up SQM with PPPoE?
 
@@ -96,8 +97,9 @@ Wi-Fi run on the NSS cores and reach each station as unicast. See
 
 ### Which image do I need for 802.11s mesh?
 
-`ppe-nss-mesh`. It carries NSS firmware 11.4, the last line that accepts a
-mesh interface. The 12.5 firmware in the `ppe-nss` images does not.
+The normal `ppe-nss` image. It carries NSS firmware 12.5 and 11.4 and boots
+12.5, which does not accept a mesh interface. Switch to 11.4 once:
+`uci set nss-wifi.general.firmware=11.4; uci commit nss-wifi; reboot`.
 
 ### Wi-Fi to wired throughput is lower with the Wi-Fi offload on.
 
