@@ -12,9 +12,9 @@ images stay on the releases page, and their sources are the
 
 ### Can I upgrade from edma-nss and keep my settings?
 
-Yes, with a normal sysupgrade. Then turn hardware flow offloading on: the
-edma-nss images turned it off, and a kept config keeps it off. The steps
-are in [[Installing and Upgrading]].
+Yes, with a normal sysupgrade, followed by a few manual steps: turn
+hardware flow offloading on, switch SQM to `hw_ppe.qos` and delete the old
+configs. They are on [[Migrating from edma-nss]].
 
 ### My PPE counters are zero and one CPU core is busy. Why?
 
@@ -26,7 +26,8 @@ uci show firewall.@defaults[0] | grep flow_offloading
 grep -c HW_OFFLOAD /proc/net/nf_conntrack
 ```
 
-Both options must be `1`. See [[Wired Offload]].
+Both options must be `1`. See [[Migrating from edma-nss]] and
+[[Wired Offload]].
 
 ### I set nss-wifi.general.offload to 1, and after a reboot it reads 0. Is that a bug?
 

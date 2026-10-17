@@ -1,5 +1,6 @@
 - [[Home]]
 - [[Installing and Upgrading]]
+- [[Migrating from edma-nss]]
 - [[Hardware Support]]
 - [[Wired Offload]]
 - [[Wi-Fi Offload]]

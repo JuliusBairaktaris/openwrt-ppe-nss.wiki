@@ -44,27 +44,5 @@ are; the first-boot defaults only fill in options that were never set.
 
 ## Coming from the edma-nss images
 
-A sysupgrade that keeps settings works, with these changes:
-
-- The `nss` and `nssqos` configs are no longer read. `nss-status`, the NSS
-  Offload page in LuCI and the NSS QoS marking are gone.
-- **Turn hardware flow offloading on.** The edma-nss images set
-  `flow_offloading` and `flow_offloading_hw` to `0`, because ECM needed the
-  flowtable off. The new image turns it on only where the options were
-  never set, so a kept config leaves it off. Turn it on in Network →
-  Firewall, or:
-
-  ```sh
-  uci set firewall.@defaults[0].flow_offloading='1'
-  uci set firewall.@defaults[0].flow_offloading_hw='1'
-  uci commit firewall
-  /etc/init.d/firewall restart
-  ```
-
-- SQM: on the Xiaomi AX3600 image, an `sqm.wan` section that used
-  `nss-edma.qos` is moved to `hw_ppe.qos` with its rates kept. On other
-  boards, set the SQM script to `hw_ppe.qos` in LuCI. See [[SQM and QoS]].
-- DSCP rules from `nssqos` are not carried over. Set up queue classifiers
-  under Network → PPE QoS.
-
-To go back, flash the last `edma-nss` image from the releases page.
+A sysupgrade that keeps settings works. The image does not convert the old
+configuration; the manual steps are on [[Migrating from edma-nss]].
