@@ -1,64 +1,26 @@
 # Migrating from edma-nss
 
-ppe-nss does not convert an old configuration at first boot. A sysupgrade
-that keeps settings works; then make these changes by hand. A fresh install
-(`sysupgrade -n`) needs none of them.
+A sysupgrade that keeps settings works, but nothing is converted. A fresh
+install (`sysupgrade -n`) needs none of this.
 
-## Hardware flow offloading
+1. **Hardware flow offloading.** edma-nss turned it off; without it nothing
+   is offloaded and one CPU core runs at 100 %. Turn it on in
+   Network → Firewall, or:
 
-The edma-nss images set `flow_offloading` and `flow_offloading_hw` to `0`
-because ECM needed the flowtable off. ppe-nss offloads through the
-flowtable, so with a kept config nothing is offloaded and one CPU core runs
-at 100% under load. Turn it on in Network → Firewall, or:
+   ```sh
+   uci set firewall.@defaults[0].flow_offloading='1'
+   uci set firewall.@defaults[0].flow_offloading_hw='1'
+   uci commit firewall; /etc/init.d/firewall restart
+   ```
 
-```sh
-uci set firewall.@defaults[0].flow_offloading='1'
-uci set firewall.@defaults[0].flow_offloading_hw='1'
-uci commit firewall
-/etc/init.d/firewall restart
-```
+2. **SQM.** Set the script of the `wan` queue to `hw_ppe.qos`, see
+   [[SQM and QoS]].
+3. **Old configs.** `nss`, `nssqos` and `ecm` are no longer read:
+   `rm -f /etc/config/nss /etc/config/nssqos /etc/config/ecm`.
+   Recreate DSCP rules under Network → PPE QoS.
+4. **Mesh.** There are no separate mesh images; switch the firmware as in
+   [[Wi-Fi Offload]].
 
-Check: `cat /sys/kernel/debug/*ppe*/offload` shows `offloaded` rising.
-
-## SQM
-
-`nss-edma.qos` and the NSS qdiscs are gone. Set the SQM script of your
-`wan` section to `hw_ppe.qos` in Network → SQM QoS, or:
-
-```sh
-uci set sqm.wan.script='hw_ppe.qos'
-uci set sqm.wan.qdisc='fq_codel'
-uci commit sqm
-/etc/init.d/sqm restart
-```
-
-Set it on the physical WAN port (`wan`), not on `pppoe-wan`. See
-[[SQM and QoS]].
-
-## Leftover configs
-
-`/etc/config/nss`, `/etc/config/nssqos` and `/etc/config/ecm` are no longer
-read. Delete them so they do not confuse `ppe-help`:
-
-```sh
-rm -f /etc/config/nss /etc/config/nssqos /etc/config/ecm
-```
-
-DSCP rules from `nssqos` are not carried over; set up queue classifiers
-under Network → PPE QoS.
-
-## Mesh (802.11s)
-
-Mesh is forwarded only by NSS firmware 11.4. The images carry 12.5 and 11.4
-and boot 12.5; there are no separate mesh images. Coming from an
-`edma-nss-mesh` or `ppe-nss-mesh` image, switch once:
-
-```sh
-uci set nss-wifi.general.firmware='11.4'
-uci commit nss-wifi
-reboot
-```
-
-## Going back
-
-Flash the last `edma-nss` image from the releases page.
+`nss-status` and the NSS Offload page are gone; see [[Wired Offload]] and
+[[Wi-Fi Offload]] for the checks. To go back, flash the last `edma-nss`
+image from the builder releases.
